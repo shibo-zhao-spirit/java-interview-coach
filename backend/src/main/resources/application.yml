@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+spring:
+  application:
+    name: interview-coach
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/interview_coach}
+    username: ${DB_USERNAME:coach}
+    password: ${DB_PASSWORD:change-me}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+app:
+  mock-enabled: ${APP_MOCK_ENABLED:true}
+  timezone: Asia/Shanghai
+  guest-questions-per-session: 3
+  guest-sessions-per-day: 2
+  user-questions-per-session: 5
+  user-sessions-per-day: 3

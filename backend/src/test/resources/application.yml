@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:coach;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+app:
+  mock-enabled: true
+  timezone: Asia/Shanghai
+  guest-questions-per-session: 3
+  guest-sessions-per-day: 2
+  user-questions-per-session: 5
+  user-sessions-per-day: 3
