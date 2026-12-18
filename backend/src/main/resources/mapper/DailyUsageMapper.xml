@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.DailyUsageMapper">
+    <resultMap id="dailyUsageResultMap" type="com.shibo.coach.entity.DailyUsage">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="subjectType" column="subject_type"/>
+        <result property="subjectHash" column="subject_hash"/>
+        <result property="usageDate" column="usage_date"/>
+        <result property="sessionCount" column="session_count"/>
+    </resultMap>
+
+    <select id="findBySubjectAndDate" resultMap="dailyUsageResultMap">
+        SELECT id, subject_type, subject_hash, usage_date, session_count
+        FROM daily_usage
+        WHERE subject_type = #{subjectType}
+          AND subject_hash = #{subjectHash}
+          AND usage_date = #{usageDate}
+    </select>
+
+    <update id="mergeIncrementIfBelowLimit">
+        MERGE INTO daily_usage d
+        USING (
+            SELECT CAST(#{subjectType} AS VARCHAR) AS st,
+                   CAST(#{subjectHash} AS VARCHAR) AS sh,
+                   CAST(#{usageDate} AS DATE) AS ud
+        ) src
+        ON d.subject_type = src.st
+           AND d.subject_hash = src.sh
+           AND d.usage_date = src.ud
+        WHEN MATCHED AND d.session_count &lt; #{limit}
+            THEN UPDATE SET session_count = d.session_count + 1
+        WHEN NOT MATCHED
+            THEN INSERT (id, subject_type, subject_hash, usage_date, session_count)
+                 VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{subjectType}, #{subjectHash}, #{usageDate}, 1)
+    </update>
+</mapper>

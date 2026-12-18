@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.AuthSessionMapper">
+    <resultMap id="authSessionResultMap" type="com.shibo.coach.entity.AuthSession">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="userId" column="user_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="tokenHash" column="token_hash"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.shibo.coach.entity.AuthSession">
+        INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, created_at)
+        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{tokenHash}, #{expiresAt}, #{createdAt})
+    </insert>
+
+    <select id="findByTokenHash" resultMap="authSessionResultMap">
+        SELECT id, user_id, token_hash, expires_at, created_at
+        FROM auth_sessions
+        WHERE token_hash = #{tokenHash}
+    </select>
+
+    <select id="findValidByTokenHash" resultMap="authSessionResultMap">
+        SELECT id, user_id, token_hash, expires_at, created_at
+        FROM auth_sessions
+        WHERE token_hash = #{tokenHash}
+          AND expires_at &gt; #{now}
+    </select>
+
+    <select id="findByUserId" resultMap="authSessionResultMap">
+        SELECT id, user_id, token_hash, expires_at, created_at
+        FROM auth_sessions
+        WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+        ORDER BY created_at, id
+    </select>
+
+    <delete id="deleteByTokenHash">
+        DELETE FROM auth_sessions WHERE token_hash = #{tokenHash}
+    </delete>
+
+    <delete id="deleteExpired">
+        DELETE FROM auth_sessions WHERE expires_at &lt;= #{now}
+    </delete>
+
+    <delete id="deleteByUserId">
+        DELETE FROM auth_sessions WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </delete>
+</mapper>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.UserMapper">
+    <resultMap id="userResultMap" type="com.shibo.coach.entity.User">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="email" column="email"/>
+        <result property="passwordHash" column="password_hash"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="disabledAt" column="disabled_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.shibo.coach.entity.User">
+        INSERT INTO users (id, email, password_hash, created_at, disabled_at)
+        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{email}, #{passwordHash}, #{createdAt}, #{disabledAt})
+    </insert>
+
+    <update id="updatePasswordHashById">
+        UPDATE users SET password_hash = #{passwordHash} WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </update>
+
+    <update id="setDisabledAt">
+        UPDATE users SET disabled_at = #{disabledAt} WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </update>
+
+    <select id="findById" resultMap="userResultMap">
+        SELECT id, email, password_hash, created_at, disabled_at
+        FROM users
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </select>
+
+    <select id="findByEmail" resultMap="userResultMap">
+        SELECT id, email, password_hash, created_at, disabled_at
+        FROM users
+        WHERE email = #{email}
+    </select>
+
+    <select id="findAll" resultMap="userResultMap">
+        SELECT id, email, password_hash, created_at, disabled_at
+        FROM users
+        ORDER BY created_at, id
+    </select>
+</mapper>

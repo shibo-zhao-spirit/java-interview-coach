@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.QuestionMapper">
+    <resultMap id="questionResultMap" type="com.shibo.coach.entity.Question">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="code" column="code"/>
+        <result property="category" column="category"/>
+        <result property="title" column="title"/>
+        <result property="prompt" column="prompt"/>
+        <result property="referenceAnswer" column="reference_answer"/>
+        <result property="oralSummary" column="oral_summary"/>
+        <result property="visibility" column="visibility"/>
+        <result property="ownerUserId" column="owner_user_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="active" column="active"/>
+        <result property="contentHash" column="content_hash"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.shibo.coach.entity.Question">
+        INSERT INTO questions (
+            id, code, category, title, prompt, reference_answer, oral_summary,
+            visibility, owner_user_id, active, content_hash
+        )
+        VALUES (
+            #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{code}, #{category}, #{title}, #{prompt}, #{referenceAnswer},
+            #{oralSummary}, #{visibility}, #{ownerUserId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{active}, #{contentHash}
+        )
+    </insert>
+
+    <select id="findById" resultMap="questionResultMap">
+        SELECT id, code, category, title, prompt, reference_answer, oral_summary,
+               visibility, owner_user_id, active, content_hash, created_at, updated_at
+        FROM questions
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </select>
+
+    <select id="findByCode" resultMap="questionResultMap">
+        SELECT id, code, category, title, prompt, reference_answer, oral_summary,
+               visibility, owner_user_id, active, content_hash, created_at, updated_at
+        FROM questions
+        WHERE code = #{code}
+    </select>
+
+    <select id="findVisibleIds" resultMap="questionResultMap">
+        SELECT id
+        FROM questions
+        WHERE active = TRUE
+          AND (
+              visibility = 'public'
+              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+          )
+        ORDER BY id
+    </select>
+
+    <select id="canAccess" resultType="boolean">
+        SELECT CASE WHEN COUNT(*) &gt; 0 THEN TRUE ELSE FALSE END
+        FROM questions
+        WHERE id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND active = TRUE
+          AND (
+              visibility = 'public'
+              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+          )
+    </select>
+
+    <update id="updateById" parameterType="com.shibo.coach.entity.Question">
+        UPDATE questions
+        SET code = #{code},
+            category = #{category},
+            title = #{title},
+            prompt = #{prompt},
+            reference_answer = #{referenceAnswer},
+            oral_summary = #{oralSummary},
+            visibility = #{visibility},
+            owner_user_id = #{ownerUserId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+            active = #{active},
+            content_hash = #{contentHash},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </update>
+</mapper>

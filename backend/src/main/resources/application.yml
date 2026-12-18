@@ -11,12 +11,14 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/interview_coach}
     username: ${DB_USERNAME:coach}
     password: ${DB_PASSWORD:change-me}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    open-in-view: false
   flyway:
     enabled: true
+  mybatis-plus:
+    mapper-locations: classpath:/mapper/*.xml
+    type-aliases-package: com.shibo.coach.entity
+    type-handlers-package: com.shibo.coach.config
+    configuration:
+      map-underscore-to-camel-case: true
 management:
   endpoints:
     web:

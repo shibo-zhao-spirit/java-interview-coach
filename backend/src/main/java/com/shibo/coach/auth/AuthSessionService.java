@@ -1,12 +1,15 @@
 package com.shibo.coach.auth;
 
 import com.shibo.coach.config.AppProperties;
+import com.shibo.coach.entity.AuthSession;
+import com.shibo.coach.entity.User;
+import com.shibo.coach.mapper.AuthSessionMapper;
+import com.shibo.coach.mapper.UserMapper;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,11 +22,16 @@ public class AuthSessionService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final JdbcTemplate jdbcTemplate;
+    private final AuthSessionMapper authSessionMapper;
+    private final UserMapper userMapper;
     private final int sessionDays;
 
-    public AuthSessionService(JdbcTemplate jdbcTemplate, AppProperties properties) {
-        this.jdbcTemplate = jdbcTemplate;
+    public AuthSessionService(
+            AuthSessionMapper authSessionMapper,
+            UserMapper userMapper,
+            AppProperties properties) {
+        this.authSessionMapper = authSessionMapper;
+        this.userMapper = userMapper;
         this.sessionDays = properties.sessionDays();
     }
 
@@ -34,10 +42,13 @@ public class AuthSessionService {
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Instant now = Instant.now();
         Instant expiresAt = now.plus(Duration.ofDays(sessionDays));
-        jdbcTemplate.update("""
-                INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), userId, TokenHasher.sha256Hex(token), expiresAt, now);
+        AuthSession session = new AuthSession(
+                UUID.randomUUID(),
+                userId,
+                TokenHasher.sha256Hex(token),
+                expiresAt,
+                now);
+        authSessionMapper.insert(session);
         return new CreatedSession(token, expiresAt);
     }
 
@@ -46,29 +57,29 @@ public class AuthSessionService {
         if (token == null || token.isBlank()) {
             return null;
         }
-        return jdbcTemplate.query("""
-                SELECT u.id, u.email
-                FROM auth_sessions s
-                JOIN users u ON u.id = s.user_id
-                WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL
-                """, rs -> rs.next()
-                ? new AuthenticatedUser(rs.getObject("id", UUID.class), rs.getString("email"))
-                : null, TokenHasher.sha256Hex(token), Instant.now());
+        return authSessionMapper.findValidByTokenHash(TokenHasher.sha256Hex(token), Instant.now())
+                .map(session -> session.getUserId())
+                .flatMap(userMapper::findById)
+                .filter(user -> user.getDisabledAt() == null)
+                .map(user -> new AuthenticatedUser(user.getId(), user.getEmail()))
+                .orElse(null);
     }
 
     @Transactional
     public void deleteByToken(String token) {
         if (token != null && !token.isBlank()) {
-            jdbcTemplate.update("DELETE FROM auth_sessions WHERE token_hash = ?", TokenHasher.sha256Hex(token));
+            authSessionMapper.deleteByTokenHash(TokenHasher.sha256Hex(token));
         }
     }
 
     @Transactional
     public void deleteExpiredForToken(String token) {
         if (token != null && !token.isBlank()) {
-            jdbcTemplate.update("""
-                    DELETE FROM auth_sessions WHERE token_hash = ? AND expires_at <= ?
-                    """, TokenHasher.sha256Hex(token), Instant.now());
+            // 先确认已过期，再按原摘要删除；有效会话不受影响。
+            String tokenHash = TokenHasher.sha256Hex(token);
+            authSessionMapper.findByTokenHash(tokenHash)
+                    .filter(session -> !session.getExpiresAt().isAfter(Instant.now()))
+                    .ifPresent(session -> authSessionMapper.deleteByTokenHash(tokenHash));
         }
     }
 

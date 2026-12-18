@@ -2,9 +2,14 @@ package com.shibo.coach.question;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shibo.coach.entity.Question;
+import com.shibo.coach.entity.QuestionCriteria;
+import com.shibo.coach.entity.User;
+import com.shibo.coach.mapper.QuestionCriteriaMapper;
+import com.shibo.coach.mapper.QuestionMapper;
+import com.shibo.coach.mapper.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,11 +39,17 @@ public class QuestionImportService {
             "visibility", "ownerEmail", "active", "criteria");
     private static final Set<String> CRITERION_FIELDS = Set.of("code", "description", "weight", "ambiguityHint");
 
-    private final JdbcTemplate jdbc;
+    private final QuestionMapper questionMapper;
+    private final QuestionCriteriaMapper criteriaMapper;
+    private final UserMapper userMapper;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public QuestionImportService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public QuestionImportService(QuestionMapper questionMapper,
+                                 QuestionCriteriaMapper criteriaMapper,
+                                 UserMapper userMapper) {
+        this.questionMapper = questionMapper;
+        this.criteriaMapper = criteriaMapper;
+        this.userMapper = userMapper;
     }
 
     public record ImportResult(int inserted, int updated, int unchanged) {
@@ -64,29 +75,24 @@ public class QuestionImportService {
         List<ParsedQuestion> questions = parseAndValidate(in);
         int inserted = 0, updated = 0, unchanged = 0;
         for (ParsedQuestion q : questions) {
-            List<Object[]> existing = jdbc.query(
-                    "SELECT id, content_hash FROM questions WHERE code = ?",
-                    (rs, i) -> new Object[]{rs.getObject("id", UUID.class), rs.getString("content_hash")},
-                    q.code());
-            if (existing.isEmpty()) {
+            Question existing = questionMapper.findByCode(q.code()).orElse(null);
+            if (existing == null) {
                 UUID id = UUID.randomUUID();
-                jdbc.update("INSERT INTO questions (id, code, category, title, prompt, reference_answer,"
-                                + " oral_summary, visibility, owner_user_id, active, content_hash)"
-                                + " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                        id, q.code(), q.category(), q.title(), q.prompt(), q.referenceAnswer(),
-                        q.oralSummary(), q.visibility(), q.ownerUserId(), q.active(), q.contentHash());
+                Question question = new Question(id, q.code(), q.category(), q.title(), q.prompt(),
+                        q.referenceAnswer(), q.oralSummary(), q.visibility(), q.ownerUserId(),
+                        q.active(), q.contentHash(), null, null);
+                questionMapper.insert(question);
                 insertCriteria(id, q.criteria());
                 inserted++;
-            } else if (q.contentHash().equals(existing.get(0)[1])) {
+            } else if (q.contentHash().equals(existing.getContentHash())) {
                 unchanged++;
             } else {
-                UUID id = (UUID) existing.get(0)[0];
-                jdbc.update("UPDATE questions SET category=?, title=?, prompt=?, reference_answer=?,"
-                                + " oral_summary=?, visibility=?, owner_user_id=?, active=?,"
-                                + " content_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                        q.category(), q.title(), q.prompt(), q.referenceAnswer(), q.oralSummary(),
-                        q.visibility(), q.ownerUserId(), q.active(), q.contentHash(), id);
-                jdbc.update("DELETE FROM question_criteria WHERE question_id = ?", id);
+                UUID id = existing.getId();
+                Question question = new Question(id, q.code(), q.category(), q.title(), q.prompt(),
+                        q.referenceAnswer(), q.oralSummary(), q.visibility(), q.ownerUserId(),
+                        q.active(), q.contentHash(), existing.getCreatedAt(), existing.getUpdatedAt());
+                questionMapper.updateById(question);
+                criteriaMapper.deleteByQuestionId(id);
                 insertCriteria(id, q.criteria());
                 updated++;
             }
@@ -99,10 +105,8 @@ public class QuestionImportService {
     private void insertCriteria(UUID questionId, List<Criterion> criteria) {
         for (int i = 0; i < criteria.size(); i++) {
             Criterion c = criteria.get(i);
-            jdbc.update("INSERT INTO question_criteria (id, question_id, code, description, weight,"
-                            + " ambiguity_hint, sort_order) VALUES (?,?,?,?,?,?,?)",
-                    UUID.randomUUID(), questionId, c.code(), c.description(), c.weight(),
-                    c.ambiguityHint(), i);
+            criteriaMapper.insert(new QuestionCriteria(UUID.randomUUID(), questionId, c.code(),
+                    c.description(), c.weight(), c.ambiguityHint(), i));
         }
     }
 
@@ -164,12 +168,11 @@ public class QuestionImportService {
                 throw new QuestionImportException(code + ": private 题必须提供 ownerEmail");
             }
             String email = ownerNode.asText().trim().toLowerCase();
-            List<UUID> ids = jdbc.query("SELECT id FROM users WHERE email = ?",
-                    (rs, i) -> rs.getObject("id", UUID.class), email);
-            if (ids.isEmpty()) {
+            User owner = userMapper.findByEmail(email).orElse(null);
+            if (owner == null) {
                 throw new QuestionImportException(code + ": ownerEmail 对应用户不存在: " + email);
             }
-            ownerUserId = ids.get(0);
+            ownerUserId = owner.getId();
         } else if (ownerNode != null && !ownerNode.isNull()
                 && !(ownerNode.isTextual() && ownerNode.asText().isBlank())) {
             throw new QuestionImportException(code + ": public 题 ownerEmail 必须为空");

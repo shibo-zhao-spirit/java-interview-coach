@@ -4,7 +4,7 @@
 
 ## 结构
 
-- `backend/` Spring Boot 3 后端，端口 8080
+- `backend/` Spring Boot 3 后端，使用 MyBatis-Plus + XML Mapper（数据层），端口 8080
 - `frontend/` Vue 3 + Vite 前端，端口 5173（模块 1 仅占位页）
 - `PLAN-codex.md` Codex 实施计划，`PLAN-v2-修订决议.md` 修订决议（冲突时以修订版为准）
 
