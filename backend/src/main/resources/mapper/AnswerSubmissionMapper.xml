@@ -12,11 +12,31 @@
         <result property="createdAt" column="created_at"/>
     </resultMap>
 
+    <insert id="insert" parameterType="com.shibo.coach.entity.AnswerSubmission">
+        INSERT INTO answer_submissions
+            (id, session_question_id, idempotency_key, answer_text, kind,
+             sequence_no, followup_id, created_at)
+        VALUES
+            (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{idempotencyKey}, #{answerText}, #{kind}, #{sequenceNo},
+             #{followupId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{createdAt})
+    </insert>
+
     <select id="findBySessionQuestionId" resultMap="answerSubmissionResultMap">
         SELECT id, session_question_id, idempotency_key, answer_text, kind,
                sequence_no, followup_id, created_at
         FROM answer_submissions
         WHERE session_question_id = #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
         ORDER BY sequence_no, created_at
+    </select>
+
+    <select id="findBySessionQuestionIdAndIdempotencyKey" resultMap="answerSubmissionResultMap">
+        SELECT id, session_question_id, idempotency_key, answer_text, kind,
+               sequence_no, followup_id, created_at
+        FROM answer_submissions
+        WHERE session_question_id = #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND idempotency_key = #{idempotencyKey}
     </select>
 </mapper>

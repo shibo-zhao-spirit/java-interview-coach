@@ -43,6 +43,7 @@ public final class SessionModels {
                                   int followUpCount, int answerVersion,
                                   Double totalScore, double maxScore, boolean supplemented,
                                   String category, String title, UUID activeInteractionId,
+                                  String interactionStatus,
                                   OriginalQuestion originalQuestion,
                                   List<AnswerView> answers, List<FollowupView> followups,
                                   ResultView result) {

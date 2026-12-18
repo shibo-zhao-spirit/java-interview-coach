@@ -5,7 +5,6 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * 应用级配置，全部来自 application.yml / 环境变量。
- * 限额数值放这里而不是写死在控制器里，方便上线后调整。
  */
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
@@ -17,11 +16,9 @@ public record AppProperties(
         int userSessionsPerDay,
         String questionsPath,
         int sessionDays,
-        boolean cookieSecure) {
+        boolean cookieSecure,
+        Ai ai) {
 
-    /**
-     * 保留旧签名，避免已有测试或代码直接构造配置时需要同步改动。
-     */
     public AppProperties(
             boolean mockEnabled,
             String timezone,
@@ -31,13 +28,55 @@ public record AppProperties(
             int userSessionsPerDay,
             String questionsPath) {
         this(mockEnabled, timezone, guestQuestionsPerSession, guestSessionsPerDay,
-                userQuestionsPerSession, userSessionsPerDay, questionsPath, 7, true);
+                userQuestionsPerSession, userSessionsPerDay, questionsPath, 7, true, Ai.defaults());
+    }
+
+    public AppProperties(
+            boolean mockEnabled,
+            String timezone,
+            int guestQuestionsPerSession,
+            int guestSessionsPerDay,
+            int userQuestionsPerSession,
+            int userSessionsPerDay,
+            String questionsPath,
+            int sessionDays,
+            boolean cookieSecure) {
+        this(mockEnabled, timezone, guestQuestionsPerSession, guestSessionsPerDay,
+                userQuestionsPerSession, userSessionsPerDay, questionsPath, sessionDays,
+                cookieSecure, Ai.defaults());
     }
 
     @ConstructorBinding
     public AppProperties {
         if (sessionDays <= 0) {
             sessionDays = 7;
+        }
+        if (ai == null) {
+            ai = Ai.defaults();
+        } else {
+            ai = ai.withDefaults();
+        }
+    }
+
+    public record Ai(
+            String baseUrl,
+            String model,
+            String apiKey,
+            int timeoutSeconds,
+            int maxRetries) {
+
+        public static Ai defaults() {
+            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, 2);
+        }
+
+        private Ai withDefaults() {
+            Ai defaults = defaults();
+            return new Ai(
+                    baseUrl == null || baseUrl.isBlank() ? defaults.baseUrl() : baseUrl,
+                    model == null || model.isBlank() ? defaults.model() : model,
+                    apiKey == null ? defaults.apiKey() : apiKey,
+                    timeoutSeconds <= 0 ? defaults.timeoutSeconds() : timeoutSeconds,
+                    maxRetries < 0 ? defaults.maxRetries() : maxRetries);
         }
     }
 }

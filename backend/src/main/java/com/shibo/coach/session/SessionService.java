@@ -370,7 +370,7 @@ public class SessionService {
                     question.getSortOrder(), question.getStatus(), question.getFollowUpCount(),
                     question.getAnswerVersion(), question.getTotalScore(), question.getMaxScore(),
                     currentProgress.supplemented(), currentProgress.category(),
-                    currentProgress.title(), activeInteractionId,
+                    currentProgress.title(), activeInteractionId, question.getStatus(),
                     new OriginalQuestion(question.getQuestionId(), text(snapshot, "code"),
                             text(snapshot, "category"), text(snapshot, "title"),
                             text(snapshot, "prompt"), snapshot.path("maxScore").asInt()),

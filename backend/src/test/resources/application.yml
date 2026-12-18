@@ -18,3 +18,9 @@ app:
   questions-path: classpath:no-such-questions.json
   session-days: 7
   cookie-secure: false
+  ai:
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    model: ${DEEPSEEK_MODEL:deepseek-chat}
+    api-key: ${DEEPSEEK_API_KEY:}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:60}
+    max-retries: ${AI_MAX_RETRIES:2}

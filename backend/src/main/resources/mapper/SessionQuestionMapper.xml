@@ -20,16 +20,59 @@
     </resultMap>
 
     <insert id="insert" parameterType="com.shibo.coach.entity.SessionQuestion">
-        INSERT INTO session_questions (id, session_id, question_id, sort_order, question_snapshot, status, follow_up_count, answer_version, processing_started_at, score_status, score_json, total_score, max_score, active_interaction_id, created_at)
-        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
-                #{sortOrder}, #{questionSnapshot}, #{status}, #{followUpCount},
-                #{answerVersion}, #{processingStartedAt}, #{scoreStatus}, #{scoreJson},
-                #{totalScore}, #{maxScore}, #{activeInteractionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{createdAt})
+        INSERT INTO session_questions
+            (id, session_id, question_id, sort_order, question_snapshot, status,
+             follow_up_count, answer_version, processing_started_at, score_status,
+             score_json, total_score, max_score, active_interaction_id, created_at)
+        VALUES
+            (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{sortOrder}, #{questionSnapshot}, #{status}, #{followUpCount},
+             #{answerVersion}, #{processingStartedAt}, #{scoreStatus}, #{scoreJson},
+             #{totalScore}, #{maxScore},
+             #{activeInteractionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+             #{createdAt})
     </insert>
 
     <select id="findBySessionIdOrderBySortOrder" resultMap="sessionQuestionResultMap">
-        SELECT id, session_id, question_id, sort_order, question_snapshot, status, follow_up_count, answer_version, processing_started_at, score_status, score_json, total_score, max_score, active_interaction_id, created_at FROM session_questions
+        SELECT id, session_id, question_id, sort_order, question_snapshot, status,
+               follow_up_count, answer_version, processing_started_at, score_status,
+               score_json, total_score, max_score, active_interaction_id, created_at
+        FROM session_questions
         WHERE session_id = #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
         ORDER BY sort_order
     </select>
+
+    <update id="markProcessing">
+        UPDATE session_questions
+        SET status = 'PROCESSING',
+            processing_started_at = #{processingStartedAt},
+            answer_version = answer_version + 1
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND status IN ('ANSWERING', 'FOLLOW_UP')
+          AND answer_version = #{expectedVersion}
+    </update>
+
+    <update id="settleScored">
+        UPDATE session_questions
+        SET status = 'SCORED',
+            score_status = 'SCORED',
+            total_score = #{totalScore},
+            score_json = #{scoreJson},
+            active_interaction_id = NULL
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND status = 'PROCESSING'
+          AND answer_version = #{answerVersion}
+    </update>
+
+    <update id="settleDegraded">
+        UPDATE session_questions
+        SET status = 'DEGRADED',
+            score_status = 'DEGRADED',
+            active_interaction_id = NULL
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND status = 'PROCESSING'
+          AND answer_version = #{answerVersion}
+    </update>
 </mapper>

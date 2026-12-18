@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
  * 轮次接口。登录身份走 coach_session Cookie；游客首次建轮时种 guest_token
@@ -31,12 +32,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class SessionController {
 
     private final SessionService service;
+    private final AnswerService answerService;
     private final AuthSessionService auth;
     private final AppProperties properties;
 
-    public SessionController(SessionService service, AuthSessionService auth,
-                             AppProperties properties) {
+    public SessionController(SessionService service, AnswerService answerService,
+                             AuthSessionService auth, AppProperties properties) {
         this.service = service;
+        this.answerService = answerService;
         this.auth = auth;
         this.properties = properties;
     }
@@ -100,6 +103,36 @@ public class SessionController {
         Identity identity = identity(request, false);
         return service.next(id, questionId, identity.userId(), identity.guestToken(),
                 request.getRemoteAddr());
+    }
+
+    public record AnswerRequest(String answerText) {
+    }
+
+    /** 提交回答并以 SSE 流式返回 AI 处理事件，契约见 docs/SSE-EVENTS.md。 */
+    @PostMapping(value = "/sessions/{id}/questions/{questionId}/answers",
+            produces = "text/event-stream")
+    public ResponseEntity<StreamingResponseBody> answers(
+            @PathVariable UUID id, @PathVariable UUID questionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String rawKey,
+            @RequestBody(required = false) AnswerRequest body,
+            HttpServletRequest request) {
+        if (rawKey == null || rawKey.trim().isEmpty() || rawKey.trim().length() > 128) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
+                    "Idempotency-Key 必须为 1..128 个字符");
+        }
+        String answerText = body == null || body.answerText() == null
+                ? "" : body.answerText().trim();
+        if (answerText.isEmpty() || answerText.length() > 2000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
+                    "answerText 必须为 1..2000 个字符");
+        }
+        Identity identity = identity(request, false);
+        AnswerService.Prepared prepared = answerService.prepare(id, questionId,
+                identity.userId(), identity.guestToken(), rawKey.trim(), answerText);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .header("X-Accel-Buffering", "no")
+                .body(answerService.stream(prepared));
     }
 
     private Identity identity(HttpServletRequest request, boolean createGuestIfAbsent) {
