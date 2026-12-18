@@ -10,7 +10,7 @@
 
 ## 启动
 
-Docker Compose（需先把 `.env.example` 复制为 `.env` 并改密码）：
+Docker Compose（需先把 `.env.example` 复制为 `.env` 并设置强密码；两个密码变量须一致）：
 
 ```powershell
 cd D:\Project\java-interview-coach
@@ -31,6 +31,15 @@ npm run dev
 ```
 
 本地后端需要 PostgreSQL，连接信息走环境变量 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`。
+Compose 默认不发布后端 8080 端口。本地需要直连后端时，使用本地 override 文件：
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+```
+
+该文件仅将后端端口绑定到 `127.0.0.1:8080`。前端默认端口为 5173。
+
+`.env` 中必须设置 `POSTGRES_PASSWORD` 和 `DB_PASSWORD`，Compose 不提供默认密码。
 
 ## 环境变量
 
@@ -61,4 +70,4 @@ npm install
 npm run build
 ```
 
-已知未验证：Docker compose 启动未实测（按计划延后）。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。
+已知未验证：Docker compose 启动未实测（按计划延后）。实际端口以本 README 和 Compose 配置为准：后端 8080、前端 5173。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。

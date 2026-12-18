@@ -82,6 +82,36 @@ class QuestionImportServiceTest {
     }
 
     @Test
+    void activeFieldIsAcceptedAndSynced() {
+        String inactive = question("Q-OFF", "下架题").replace("\"criteria\"", "\"active\":false,\"criteria\"");
+        assertEquals(1, service.importFrom(json(file(inactive))).inserted());
+        assertEquals(false, jdbc.queryForObject(
+                "SELECT active FROM questions WHERE code='Q-OFF'", Boolean.class));
+        String active = inactive.replace("\"active\":false", "\"active\":true");
+        assertEquals(1, service.importFrom(json(file(active))).updated());
+        assertEquals(true, jdbc.queryForObject(
+                "SELECT active FROM questions WHERE code='Q-OFF'", Boolean.class));
+    }
+
+    @Test
+    void versionAndWeightOutsideIntRangeRejected() {
+        assertThrows(QuestionImportService.QuestionImportException.class,
+                () -> service.importFrom(json("{\"version\":4294967297,\"questions\":["
+                        + question("Q-1", "题") + "]}")));
+        String hugeWeight = question("Q-1", "题").replace("\"weight\":3", "\"weight\":4294967297");
+        assertThrows(QuestionImportService.QuestionImportException.class,
+                () -> service.importFrom(json(file(hugeWeight))));
+    }
+
+    @Test
+    void lengthPrefixedHashAvoidsDelimiterCollision() {
+        service.importFrom(json(file(question("Q-1", "a|b"))));
+        String changed = question("Q-1", "a").replace("\"prompt\":\"题面\"", "\"prompt\":\"b|题面\"");
+        var result = service.importFrom(json(file(changed)));
+        assertEquals(1, result.updated());
+    }
+
+    @Test
     void privateQuestionWithUnknownOwnerFails() {
         String priv = question("Q-P", "私有题")
                 .replace("\"visibility\":\"public\"", "\"visibility\":\"private\"")

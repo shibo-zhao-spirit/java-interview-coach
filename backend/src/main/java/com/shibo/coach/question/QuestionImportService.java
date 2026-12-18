@@ -31,7 +31,7 @@ public class QuestionImportService {
     private static final Set<String> ROOT_FIELDS = Set.of("version", "questions");
     private static final Set<String> QUESTION_FIELDS = Set.of(
             "code", "category", "title", "prompt", "referenceAnswer", "oralSummary",
-            "visibility", "ownerEmail", "criteria");
+            "visibility", "ownerEmail", "active", "criteria");
     private static final Set<String> CRITERION_FIELDS = Set.of("code", "description", "weight", "ambiguityHint");
 
     private final JdbcTemplate jdbc;
@@ -55,7 +55,8 @@ public class QuestionImportService {
 
     private record ParsedQuestion(String code, String category, String title, String prompt,
                                   String referenceAnswer, String oralSummary, String visibility,
-                                  UUID ownerUserId, List<Criterion> criteria, String contentHash) {
+                                  UUID ownerUserId, boolean active, List<Criterion> criteria,
+                                  String contentHash) {
     }
 
     @Transactional
@@ -71,9 +72,9 @@ public class QuestionImportService {
                 UUID id = UUID.randomUUID();
                 jdbc.update("INSERT INTO questions (id, code, category, title, prompt, reference_answer,"
                                 + " oral_summary, visibility, owner_user_id, active, content_hash)"
-                                + " VALUES (?,?,?,?,?,?,?,?,?,TRUE,?)",
+                                + " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         id, q.code(), q.category(), q.title(), q.prompt(), q.referenceAnswer(),
-                        q.oralSummary(), q.visibility(), q.ownerUserId(), q.contentHash());
+                        q.oralSummary(), q.visibility(), q.ownerUserId(), q.active(), q.contentHash());
                 insertCriteria(id, q.criteria());
                 inserted++;
             } else if (q.contentHash().equals(existing.get(0)[1])) {
@@ -81,10 +82,10 @@ public class QuestionImportService {
             } else {
                 UUID id = (UUID) existing.get(0)[0];
                 jdbc.update("UPDATE questions SET category=?, title=?, prompt=?, reference_answer=?,"
-                                + " oral_summary=?, visibility=?, owner_user_id=?, active=TRUE,"
+                                + " oral_summary=?, visibility=?, owner_user_id=?, active=?,"
                                 + " content_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
                         q.category(), q.title(), q.prompt(), q.referenceAnswer(), q.oralSummary(),
-                        q.visibility(), q.ownerUserId(), q.contentHash(), id);
+                        q.visibility(), q.ownerUserId(), q.active(), q.contentHash(), id);
                 jdbc.update("DELETE FROM question_criteria WHERE question_id = ?", id);
                 insertCriteria(id, q.criteria());
                 updated++;
@@ -117,6 +118,7 @@ public class QuestionImportService {
         }
         rejectUnknown(root, ROOT_FIELDS, "根节点");
         if (!root.has("version") || !root.get("version").isIntegralNumber()
+                || !root.get("version").canConvertToInt()
                 || root.get("version").intValue() != 1) {
             throw new QuestionImportException("version 只接受 1");
         }
@@ -150,6 +152,11 @@ public class QuestionImportService {
         if (!visibility.equals("public") && !visibility.equals("private")) {
             throw new QuestionImportException(code + ": visibility 只接受 public/private");
         }
+        JsonNode activeNode = node.get("active");
+        if (activeNode != null && !activeNode.isBoolean()) {
+            throw new QuestionImportException(code + ": active 必须是布尔值");
+        }
+        boolean active = activeNode == null || activeNode.booleanValue();
         JsonNode ownerNode = node.get("ownerEmail");
         UUID ownerUserId = null;
         if (visibility.equals("private")) {
@@ -185,15 +192,16 @@ public class QuestionImportService {
             String description = text(c, "description", 1000, code);
             String hint = text(c, "ambiguityHint", 1000, code);
             JsonNode w = c.get("weight");
-            if (w == null || !w.isIntegralNumber() || w.intValue() <= 0 || w.intValue() > 100) {
+            if (w == null || !w.isIntegralNumber() || !w.canConvertToInt()
+                    || w.intValue() <= 0 || w.intValue() > 100) {
                 throw new QuestionImportException(code + "/" + cCode + ": weight 必须是 1-100 的正整数");
             }
             criteria.add(new Criterion(cCode, description, w.intValue(), hint));
         }
         String hash = contentHash(code, category, title, prompt, referenceAnswer, oralSummary,
-                visibility, ownerUserId, criteria);
+                visibility, ownerUserId, active, criteria);
         return new ParsedQuestion(code, category, title, prompt, referenceAnswer, oralSummary,
-                visibility, ownerUserId, criteria, hash);
+                visibility, ownerUserId, active, criteria, hash);
     }
 
     private String text(JsonNode node, String field, int maxLen, String code) {
@@ -218,15 +226,23 @@ public class QuestionImportService {
 
     private String contentHash(String code, String category, String title, String prompt,
                                String referenceAnswer, String oralSummary, String visibility,
-                               UUID ownerUserId, List<Criterion> criteria) {
+                               UUID ownerUserId, boolean active, List<Criterion> criteria) {
         StringBuilder sb = new StringBuilder();
-        sb.append(code).append('\n').append(category).append('\n').append(title).append('\n')
-                .append(prompt).append('\n').append(referenceAnswer).append('\n')
-                .append(oralSummary).append('\n').append(visibility).append('\n')
-                .append(ownerUserId == null ? "" : ownerUserId);
+        appendField(sb, code);
+        appendField(sb, category);
+        appendField(sb, title);
+        appendField(sb, prompt);
+        appendField(sb, referenceAnswer);
+        appendField(sb, oralSummary);
+        appendField(sb, visibility);
+        appendField(sb, ownerUserId == null ? "" : ownerUserId.toString());
+        appendField(sb, Boolean.toString(active));
+        appendField(sb, Integer.toString(criteria.size()));
         for (Criterion c : criteria) {
-            sb.append('\n').append(c.code()).append('|').append(c.description())
-                    .append('|').append(c.weight()).append('|').append(c.ambiguityHint());
+            appendField(sb, c.code());
+            appendField(sb, c.description());
+            appendField(sb, Integer.toString(c.weight()));
+            appendField(sb, c.ambiguityHint());
         }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -234,5 +250,9 @@ public class QuestionImportService {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private void appendField(StringBuilder sb, String value) {
+        sb.append(value.getBytes(StandardCharsets.UTF_8).length).append(':').append(value);
     }
 }

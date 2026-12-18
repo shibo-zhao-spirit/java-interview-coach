@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-interview_coach}
       POSTGRES_USER: ${POSTGRES_USER:-coach}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必须设置 POSTGRES_PASSWORD}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -18,11 +18,9 @@ services:
       SERVER_PORT: 8080
       DB_URL: ${DB_URL:-jdbc:postgresql://db:5432/interview_coach}
       DB_USERNAME: ${DB_USERNAME:-coach}
-      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      DB_PASSWORD: ${DB_PASSWORD:?必须设置 DB_PASSWORD}
       APP_MOCK_ENABLED: ${APP_MOCK_ENABLED:-true}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-    ports:
-      - "8080:8080"
     depends_on:
       db:
         condition: service_healthy
