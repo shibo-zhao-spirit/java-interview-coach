@@ -41,7 +41,7 @@ npm run dev
 | 模块 | 状态 |
 |---|---|
 | 1 项目骨架与启动 | 已完成：后端 mvn test 通过（1/1），前端 npm run build 通过（2026-12-18 本机验证） |
-| 2 数据结构与题库导入 | 未开始 |
+| 2 数据结构与题库导入 | 已完成：Flyway 建表（11 表）、questions.json 幂等导入（10 道种子题）、题目快照组件；Docker 构建改用阿里云 Maven 镜像 |
 | 3 登录与访问权限 | 未开始 |
 | 4 轮次与日限额 | 未开始 |
 | 5 AI 适配与 Mock/SSE | 未开始 |
@@ -61,4 +61,4 @@ npm install
 npm run build
 ```
 
-已知未验证：本机 Docker 不在 PATH，compose 启动未实测。
+已知未验证：Docker compose 启动未实测（按计划延后）。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。

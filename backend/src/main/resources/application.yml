@@ -26,3 +26,4 @@ app:
   guest-sessions-per-day: 2
   user-questions-per-session: 5
   user-sessions-per-day: 3
+  questions-path: ${QUESTIONS_PATH:classpath:questions.json}

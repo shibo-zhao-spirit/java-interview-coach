@@ -13,5 +13,6 @@ public record AppProperties(
         int guestQuestionsPerSession,
         int guestSessionsPerDay,
         int userQuestionsPerSession,
-        int userSessionsPerDay) {
+        int userSessionsPerDay,
+        String questionsPath) {
 }

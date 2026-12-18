@@ -7,9 +7,9 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: none
   flyway:
-    enabled: false
+    enabled: true
 app:
   mock-enabled: true
   timezone: Asia/Shanghai
@@ -17,3 +17,4 @@ app:
   guest-sessions-per-day: 2
   user-questions-per-session: 5
   user-sessions-per-day: 3
+  questions-path: classpath:no-such-questions.json
