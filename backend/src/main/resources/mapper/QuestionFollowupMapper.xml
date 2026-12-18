@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.QuestionFollowupMapper">
+    <resultMap id="questionFollowupResultMap" type="com.shibo.coach.entity.QuestionFollowup">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="sessionQuestionId" column="session_question_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="sequenceNo" column="sequence_no"/>
+        <result property="prompt" column="prompt"/>
+        <result property="targetCriteriaJson" column="target_criteria_json"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <select id="findBySessionQuestionId" resultMap="questionFollowupResultMap">
+        SELECT id, session_question_id, sequence_no, prompt, target_criteria_json, created_at
+        FROM question_followups
+        WHERE session_question_id = #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+        ORDER BY sequence_no
+    </select>
+</mapper>

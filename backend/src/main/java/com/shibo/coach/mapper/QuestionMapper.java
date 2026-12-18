@@ -1,5 +1,6 @@
 package com.shibo.coach.mapper;
 
+import com.shibo.coach.entity.CategoryCount;
 import com.shibo.coach.entity.Question;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -15,5 +16,7 @@ public interface QuestionMapper {
     Optional<Question> findByCode(@Param("code") String code);
     List<Question> findVisibleIds(@Param("userId") UUID userId);
     boolean canAccess(@Param("questionId") UUID questionId, @Param("userId") UUID userId);
+    List<Question> findVisible(@Param("userId") UUID userId);
+    List<CategoryCount> findVisibleCategories(@Param("userId") UUID userId);
     int updateById(Question question);
 }

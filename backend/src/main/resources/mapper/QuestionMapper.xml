@@ -79,4 +79,37 @@
             updated_at = CURRENT_TIMESTAMP
         WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
     </update>
+
+    <select id="findVisible" resultMap="questionResultMap">
+        SELECT id, code, category, title, prompt, reference_answer, oral_summary,
+               visibility, owner_user_id, active, content_hash, created_at, updated_at
+        FROM questions
+        WHERE active = TRUE
+          AND (
+              visibility = 'public'
+              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+          )
+        ORDER BY code
+    </select>
+
+    <resultMap id="categoryCountResultMap" type="com.shibo.coach.entity.CategoryCount">
+        <result property="category" column="category"/>
+        <result property="questionCount" column="question_count"/>
+        <result property="publicQuestionCount" column="public_question_count"/>
+        <result property="privateQuestionCount" column="private_question_count"/>
+    </resultMap>
+
+    <select id="findVisibleCategories" resultMap="categoryCountResultMap">
+        SELECT category, COUNT(*) AS question_count,
+               SUM(CASE WHEN visibility = 'public' THEN 1 ELSE 0 END) AS public_question_count,
+               SUM(CASE WHEN visibility = 'private' THEN 1 ELSE 0 END) AS private_question_count
+        FROM questions
+        WHERE active = TRUE
+          AND (
+              visibility = 'public'
+              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+          )
+        GROUP BY category
+        ORDER BY category
+    </select>
 </mapper>

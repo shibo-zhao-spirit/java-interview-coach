@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.PracticeSessionMapper">
+    <resultMap id="practiceSessionResultMap" type="com.shibo.coach.entity.PracticeSession">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="userId" column="user_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="guestTokenHash" column="guest_token_hash"/>
+        <result property="guestIpHash" column="guest_ip_hash"/>
+        <result property="status" column="status"/>
+        <result property="category" column="category"/>
+        <result property="questionCount" column="question_count"/>
+        <result property="currentIndex" column="current_index"/>
+        <result property="totalScore" column="total_score"/>
+        <result property="maxScore" column="max_score"/>
+        <result property="scoreStatus" column="score_status"/>
+        <result property="requestKey" column="request_key"/>
+        <result property="startedAt" column="started_at"/>
+        <result property="settledAt" column="settled_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.shibo.coach.entity.PracticeSession">
+        INSERT INTO practice_sessions (id, user_id, guest_token_hash, guest_ip_hash, status, category, question_count, current_index, total_score, max_score, score_status, request_key, started_at, settled_at)
+        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{guestTokenHash}, #{guestIpHash},
+                #{status}, #{category}, #{questionCount}, #{currentIndex},
+                #{totalScore}, #{maxScore}, #{scoreStatus}, #{requestKey},
+                #{startedAt}, #{settledAt})
+    </insert>
+
+    <select id="findById" resultMap="practiceSessionResultMap">
+        SELECT id, user_id, guest_token_hash, guest_ip_hash, status, category, question_count, current_index, total_score, max_score, score_status, request_key, started_at, settled_at FROM practice_sessions WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </select>
+
+    <select id="findByRequestKey" resultMap="practiceSessionResultMap">
+        SELECT id, user_id, guest_token_hash, guest_ip_hash, status, category, question_count, current_index, total_score, max_score, score_status, request_key, started_at, settled_at FROM practice_sessions WHERE request_key = #{requestKey}
+    </select>
+
+    <select id="findActiveByUserId" resultMap="practiceSessionResultMap">
+        SELECT id, user_id, guest_token_hash, guest_ip_hash, status, category, question_count, current_index, total_score, max_score, score_status, request_key, started_at, settled_at FROM practice_sessions
+        WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND status = 'IN_PROGRESS'
+    </select>
+
+    <select id="findActiveByGuestTokenHash" resultMap="practiceSessionResultMap">
+        SELECT id, user_id, guest_token_hash, guest_ip_hash, status, category, question_count, current_index, total_score, max_score, score_status, request_key, started_at, settled_at FROM practice_sessions
+        WHERE guest_token_hash = #{guestTokenHash} AND status = 'IN_PROGRESS'
+    </select>
+
+    <update id="abandon">
+        UPDATE practice_sessions
+        SET status = 'ABANDONED', settled_at = #{settledAt}
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND status = 'IN_PROGRESS'
+    </update>
+
+    <update id="advanceCurrentIndex">
+        UPDATE practice_sessions
+        SET current_index = #{newIndex}
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND status = 'IN_PROGRESS'
+          AND current_index = #{expectedIndex}
+    </update>
+
+    <update id="settle">
+        UPDATE practice_sessions
+        SET status = 'SETTLED', total_score = #{totalScore}, max_score = #{maxScore},
+            score_status = #{scoreStatus}, settled_at = #{settledAt}
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND status = 'IN_PROGRESS'
+    </update>
+
+    <select id="findRecentQuestionIdsByUserId" resultType="java.lang.String">
+        SELECT DISTINCT CAST(sq.question_id AS VARCHAR) AS question_id
+        FROM session_questions sq
+        JOIN practice_sessions ps ON ps.id = sq.session_id
+        WHERE ps.user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND ps.started_at &gt;= #{since}
+    </select>
+
+    <select id="findRecentQuestionIdsByGuestTokenHash" resultType="java.lang.String">
+        SELECT DISTINCT CAST(sq.question_id AS VARCHAR) AS question_id
+        FROM session_questions sq
+        JOIN practice_sessions ps ON ps.id = sq.session_id
+        WHERE ps.guest_token_hash = #{guestTokenHash} AND ps.started_at &gt;= #{since}
+    </select>
+</mapper>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.AnswerSubmissionMapper">
+    <resultMap id="answerSubmissionResultMap" type="com.shibo.coach.entity.AnswerSubmission">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="sessionQuestionId" column="session_question_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="idempotencyKey" column="idempotency_key"/>
+        <result property="answerText" column="answer_text"/>
+        <result property="kind" column="kind"/>
+        <result property="sequenceNo" column="sequence_no"/>
+        <result property="followupId" column="followup_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <select id="findBySessionQuestionId" resultMap="answerSubmissionResultMap">
+        SELECT id, session_question_id, idempotency_key, answer_text, kind,
+               sequence_no, followup_id, created_at
+        FROM answer_submissions
+        WHERE session_question_id = #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+        ORDER BY sequence_no, created_at
+    </select>
+</mapper>

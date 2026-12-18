@@ -8,6 +8,7 @@ import org.apache.ibatis.type.MappedTypes;
 import java.sql.CallableStatement;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.nio.ByteBuffer;
 import java.sql.SQLException;
 import java.util.UUID;
 
@@ -41,6 +42,10 @@ public class UuidTypeHandler extends BaseTypeHandler<UUID> {
         }
         if (value instanceof UUID uuid) {
             return uuid;
+        }
+        if (value instanceof byte[] bytes && bytes.length == 16) {
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            return new UUID(buffer.getLong(), buffer.getLong());
         }
         try {
             return UUID.fromString(value.toString());

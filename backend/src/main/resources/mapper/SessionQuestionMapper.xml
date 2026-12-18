@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.SessionQuestionMapper">
+    <resultMap id="sessionQuestionResultMap" type="com.shibo.coach.entity.SessionQuestion">
+        <id property="id" column="id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="sessionId" column="session_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="questionId" column="question_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="questionSnapshot" column="question_snapshot"/>
+        <result property="status" column="status"/>
+        <result property="followUpCount" column="follow_up_count"/>
+        <result property="answerVersion" column="answer_version"/>
+        <result property="processingStartedAt" column="processing_started_at"/>
+        <result property="scoreStatus" column="score_status"/>
+        <result property="scoreJson" column="score_json"/>
+        <result property="totalScore" column="total_score"/>
+        <result property="maxScore" column="max_score"/>
+        <result property="activeInteractionId" column="active_interaction_id" typeHandler="com.shibo.coach.config.UuidTypeHandler" javaType="java.util.UUID" jdbcType="OTHER"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.shibo.coach.entity.SessionQuestion">
+        INSERT INTO session_questions (id, session_id, question_id, sort_order, question_snapshot, status, follow_up_count, answer_version, processing_started_at, score_status, score_json, total_score, max_score, active_interaction_id, created_at)
+        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+                #{sortOrder}, #{questionSnapshot}, #{status}, #{followUpCount},
+                #{answerVersion}, #{processingStartedAt}, #{scoreStatus}, #{scoreJson},
+                #{totalScore}, #{maxScore}, #{activeInteractionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{createdAt})
+    </insert>
+
+    <select id="findBySessionIdOrderBySortOrder" resultMap="sessionQuestionResultMap">
+        SELECT id, session_id, question_id, sort_order, question_snapshot, status, follow_up_count, answer_version, processing_started_at, score_status, score_json, total_score, max_score, active_interaction_id, created_at FROM session_questions
+        WHERE session_id = #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+        ORDER BY sort_order
+    </select>
+</mapper>
