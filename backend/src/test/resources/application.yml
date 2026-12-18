@@ -2,7 +2,7 @@ spring:
   datasource:
     url: jdbc:h2:mem:coach;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
     username: sa
-    password:
+    password: ""
     driver-class-name: org.h2.Driver
   jpa:
     open-in-view: false
@@ -18,3 +18,5 @@ app:
   user-questions-per-session: 5
   user-sessions-per-day: 3
   questions-path: classpath:no-such-questions.json
+  session-days: 7
+  cookie-secure: false

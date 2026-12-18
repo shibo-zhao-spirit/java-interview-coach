@@ -33,3 +33,5 @@ app:
   user-questions-per-session: 5
   user-sessions-per-day: 3
   questions-path: ${QUESTIONS_PATH:classpath:questions.json}
+  session-days: ${APP_SESSION_DAYS:7}
+  cookie-secure: ${APP_COOKIE_SECURE:true}
