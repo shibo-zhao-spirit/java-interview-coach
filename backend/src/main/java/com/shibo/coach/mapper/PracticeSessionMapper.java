@@ -1,6 +1,7 @@
 package com.shibo.coach.mapper;
 
 import com.shibo.coach.entity.PracticeSession;
+import com.shibo.coach.history.HistoryModels.Item;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -25,6 +26,11 @@ public interface PracticeSessionMapper {
                @Param("maxScore") double maxScore,
                @Param("scoreStatus") String scoreStatus,
                @Param("settledAt") Instant settledAt);
+    List<Item> findHistory(@Param("userId") UUID userId,
+                           @Param("beforeTime") Instant beforeTime,
+                           @Param("beforeId") UUID beforeId,
+                           @Param("limit") int limit);
+
     // 返回字符串形式的 UUID：H2 把 UUID 列以 byte[] 返回，resultType=UUID 会绕过
     // UuidTypeHandler 直接反射构造 UUID 而失败；CAST 成 VARCHAR 后服务层再转换，
     // PostgreSQL 同样支持该 CAST。

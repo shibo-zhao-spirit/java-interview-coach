@@ -64,6 +64,39 @@
         WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} AND status = 'IN_PROGRESS'
     </update>
 
+    <resultMap id="historyItem" type="com.shibo.coach.history.HistoryModels$Item">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" typeHandler="com.shibo.coach.config.UuidTypeHandler"/>
+            <arg column="category" javaType="java.lang.String"/>
+            <arg column="question_count" javaType="_int"/>
+            <arg column="total_score" javaType="java.lang.Double"/>
+            <arg column="max_score" javaType="_double"/>
+            <arg column="scored_max_score" javaType="_double"/>
+            <arg column="score_status" javaType="java.lang.String"/>
+            <arg column="settled_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findHistory" resultMap="historyItem">
+        SELECT page.*,
+               (SELECT COALESCE(SUM(q.max_score), 0)
+                FROM session_questions q WHERE q.session_id = page.id AND q.status = 'SCORED') AS scored_max_score
+        FROM (
+            SELECT id, category, question_count, total_score, max_score, score_status, settled_at
+            FROM practice_sessions
+            WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+              AND status = 'SETTLED'
+            <if test="beforeTime != null">
+              AND (settled_at &lt; #{beforeTime}
+                   OR (settled_at = #{beforeTime} AND
+                       id &lt; #{beforeId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}))
+            </if>
+            ORDER BY settled_at DESC, id DESC
+            LIMIT #{limit}
+        ) page
+        ORDER BY page.settled_at DESC, page.id DESC
+    </select>
+
     <select id="findRecentQuestionIdsByUserId" resultType="java.lang.String">
         SELECT DISTINCT CAST(sq.question_id AS VARCHAR) AS question_id
         FROM session_questions sq
