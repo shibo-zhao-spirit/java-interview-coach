@@ -9,7 +9,7 @@
         ) s
         ON d.usage_date = s.usage_date
         WHEN MATCHED AND d.breaker_state = 'CLOSED'
-            AND d.used_units + d.reserved_units + s.units &lt;= #{limit}
+            AND s.units &lt;= #{limit} - d.used_units - d.reserved_units
             THEN UPDATE SET reserved_units = d.reserved_units + s.units,
                             updated_at = CURRENT_TIMESTAMP
         WHEN NOT MATCHED AND s.units &lt;= #{limit}
@@ -17,11 +17,55 @@
                  VALUES (s.usage_date, s.units, 0, 'CLOSED', CURRENT_TIMESTAMP)
     </update>
 
+    <update id="reserveProbe">
+        UPDATE ai_budget_usage
+        SET reserved_units = reserved_units + #{units}, probe_token = #{probeToken},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE usage_date = #{usageDate} AND breaker_state = 'OPEN'
+            AND probe_token IS NULL AND retry_at &lt;= #{now}
+            AND #{units} &lt;= #{limit} - used_units - reserved_units
+    </update>
+
+    <!-- 普通请求即使晚返回，也不能重置其他请求已打开的熔断；仅半开探测可复原。 -->
     <update id="reconcile">
         UPDATE ai_budget_usage
         SET reserved_units = reserved_units - #{units}, used_units = used_units + #{actual},
+            breaker_state = CASE
+                WHEN used_units + #{actual} &gt;= #{limit} THEN 'OPEN'
+                WHEN #{probe} AND #{success} THEN 'CLOSED'
+                WHEN breaker_state = 'OPEN' OR (NOT #{success} AND
+                    (#{openImmediately} OR consecutive_failures + 1 &gt;= #{failureThreshold})) THEN 'OPEN'
+                ELSE 'CLOSED' END,
+            retry_at = CASE
+                WHEN used_units + #{actual} &gt;= #{limit} THEN NULL
+                WHEN #{probe} AND #{success} THEN NULL
+                WHEN #{probe} THEN #{retryAt}
+                WHEN breaker_state = 'OPEN' THEN retry_at
+                WHEN NOT #{success} AND
+                    (#{openImmediately} OR consecutive_failures + 1 &gt;= #{failureThreshold}) THEN #{retryAt}
+                ELSE NULL END,
+            consecutive_failures = CASE
+                WHEN breaker_state = 'OPEN' AND NOT #{probe} THEN consecutive_failures
+                WHEN #{success} THEN 0
+                WHEN consecutive_failures &lt; #{failureThreshold} THEN consecutive_failures + 1
+                ELSE consecutive_failures END,
+            probe_token = CASE WHEN #{probe} THEN NULL ELSE probe_token END,
             updated_at = CURRENT_TIMESTAMP
         WHERE usage_date = #{usageDate} AND reserved_units &gt;= #{units}
+            <if test="probe">AND probe_token = #{probeToken}</if>
+    </update>
+
+    <update id="recoverReservations">
+        UPDATE ai_budget_usage
+        SET used_units = used_units + reserved_units, reserved_units = 0,
+            breaker_state = CASE WHEN #{limit} &gt; 0 AND used_units + reserved_units &gt;= #{limit}
+                                 THEN 'OPEN' ELSE breaker_state END,
+            retry_at = CASE
+                WHEN #{limit} &gt; 0 AND used_units + reserved_units &gt;= #{limit} THEN NULL
+                WHEN probe_token IS NOT NULL AND retry_at IS NOT NULL THEN #{retryAt}
+                ELSE retry_at END,
+            probe_token = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE reserved_units &gt; 0 OR probe_token IS NOT NULL
     </update>
 
     <select id="exhausted" resultType="boolean">

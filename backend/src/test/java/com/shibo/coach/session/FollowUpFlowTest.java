@@ -297,7 +297,8 @@ class FollowUpFlowTest {
             assertThat(current().at("/result/totalScore").asDouble()).isEqualTo(3);
             assertThat(used()).isEqualTo(100000);
         } finally {
-            db.update("UPDATE ai_budget_usage SET used_units=? WHERE usage_date=?", 100000 - remaining,
+            db.update("UPDATE ai_budget_usage SET used_units=?, breaker_state='CLOSED', retry_at=NULL WHERE usage_date=?",
+                    100000 - remaining,
                     LocalDate.now(ZoneId.of("Asia/Shanghai")));
         }
     }

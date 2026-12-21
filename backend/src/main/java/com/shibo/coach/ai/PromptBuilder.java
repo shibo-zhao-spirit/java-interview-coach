@@ -43,7 +43,7 @@ public class PromptBuilder {
         try {
             return json.writeValueAsString(value);
         } catch (JsonProcessingException e) {
-            throw new AiException("评分请求序列化失败", e, false);
+            throw new AiException("评分请求序列化失败", e, 0, true);
         }
     }
 }

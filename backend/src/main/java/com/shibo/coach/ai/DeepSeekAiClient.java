@@ -45,27 +45,18 @@ public class DeepSeekAiClient implements AiClient {
     public AiResult evaluate(AiRequest req, Consumer<String> tokenConsumer) {
         AppProperties.Ai ai = properties.ai();
         if (ai.apiKey() == null || ai.apiKey().isBlank()) {
-            throw new AiException("AI API key is not configured");
+            throw new AiException("AI API key is not configured", null, 0, true);
         }
-
-        int attempts = ai.maxRetries() + 1;
-        for (int attempt = 1; attempt <= attempts; attempt++) {
-            try {
-                return requestAndParse(req, ai);
-            } catch (AiException exception) {
-                if (!exception.retryable() || attempt == attempts) {
-                    throw exception;
-                }
-            } catch (IOException exception) {
-                if (attempt == attempts) {
-                    throw new AiException("AI network request failed", exception, true);
-                }
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new AiException("AI request interrupted", exception, false);
-            }
+        // 请求一旦发出就可能计费，不在同一笔预算预留中再次发送。
+        try {
+            return requestAndParse(req, ai);
+        } catch (IOException | IllegalArgumentException exception) {
+            // 请求构造/序列化发生在发送前，未产生用量。
+            throw new AiException("AI request could not be built", exception, 0, true);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AiException("AI request interrupted", exception, -1, false);
         }
-        throw new AiException("AI request failed", true);
     }
 
     private AiResult requestAndParse(AiRequest req, AppProperties.Ai ai)
@@ -93,32 +84,37 @@ public class DeepSeekAiClient implements AiClient {
             response = future.get(ai.timeoutSeconds(), TimeUnit.SECONDS);
         } catch (TimeoutException | ExecutionException exception) {
             future.cancel(true);
-            throw new AiException("AI request failed", exception, false);
+            throw new AiException("AI request failed", exception, -1, false);
         } catch (InterruptedException exception) {
             future.cancel(true);
             throw exception;
         }
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
-            throw new AiException("AI service returned HTTP " + status, status >= 500);
+            boolean rejected = status == 400 || status == 401 || status == 402 || status == 403 || status == 429;
+            boolean openImmediately = status == 401 || status == 402 || status == 403;
+            throw new AiException("AI service returned HTTP " + status,
+                    null, rejected ? 0 : -1, openImmediately);
         }
 
         StringBuilder content = new StringBuilder();
-        int promptTokens = 0;
-        int completionTokens = 0;
+        int promptTokens = -1;
+        int completionTokens = -1;
+        boolean done = false;
         for (String line : response.body().lines().toList()) {
             if (!line.startsWith("data:")) {
                 continue;
             }
             String data = line.substring(5).trim();
             if ("[DONE]".equals(data)) {
+                done = true;
                 break;
             }
             JsonNode event;
             try {
                 event = objectMapper.readTree(data);
             } catch (IOException exception) {
-                throw new AiException("Invalid AI stream event", exception, false);
+                throw new AiException("Invalid AI stream event", exception, -1, false);
             }
             JsonNode choices = event.path("choices");
             if (choices.isArray() && !choices.isEmpty()) {
@@ -129,15 +125,33 @@ public class DeepSeekAiClient implements AiClient {
             }
             JsonNode usage = event.path("usage");
             if (usage.isObject()) {
-                promptTokens = usage.path("prompt_tokens").asInt(promptTokens);
-                completionTokens = usage.path("completion_tokens").asInt(completionTokens);
+                promptTokens = readUsage(usage.path("prompt_tokens"));
+                completionTokens = readUsage(usage.path("completion_tokens"));
             }
         }
 
-        JsonNode result = parseResponse(content.toString());
+        long usage = promptTokens >= 0 && completionTokens >= 0 && (long) promptTokens + completionTokens > 0
+                ? (long) promptTokens + completionTokens : -1;
+        try {
+            if (!done) {
+                throw new AiException("AI response stream ended without DONE");
+            }
+            return parseResult(content.toString(), promptTokens, completionTokens);
+        } catch (AiException exception) {
+            throw new AiException(exception.getMessage(), exception, usage, false);
+        }
+    }
+
+    private int readUsage(JsonNode node) {
+        return node.isIntegralNumber() && node.canConvertToInt() && node.intValue() >= 0
+                ? node.intValue() : -1;
+    }
+
+    private AiResult parseResult(String content, int promptTokens, int completionTokens) {
+        JsonNode result = parseResponse(content);
         JsonNode criterionNodes = result.path("criteria");
         if (!criterionNodes.isArray()) {
-            throw new AiException("AI response is missing criteria", false);
+            throw new AiException("AI response is missing criteria");
         }
 
         List<CriterionScore> scores = new ArrayList<>();
@@ -145,15 +159,15 @@ public class DeepSeekAiClient implements AiClient {
             String code = node.path("code").asText(null);
             JsonNode scoreNode = node.path("score");
             if (!node.path("code").isTextual()) {
-                throw new AiException("AI response criteria do not match the question", false);
+                throw new AiException("AI response criteria do not match the question");
             }
             if (!scoreNode.isIntegralNumber() || !scoreNode.canConvertToInt()) {
-                throw new AiException("AI response contains an invalid score", false);
+                throw new AiException("AI response contains an invalid score");
             }
             JsonNode evidenceNode = node.path("evidence");
             JsonNode missingNode = node.path("missing");
             if (!evidenceNode.isTextual() || !missingNode.isBoolean()) {
-                throw new AiException("AI response contains an invalid criterion", false);
+                throw new AiException("AI response contains an invalid criterion");
             }
             scores.add(new CriterionScore(code, scoreNode.intValue(), evidenceNode.asText(), missingNode.asBoolean()));
         }
@@ -168,7 +182,7 @@ public class DeepSeekAiClient implements AiClient {
             int firstNewline = json.indexOf('\n');
             int lastFence = json.lastIndexOf("```");
             if (firstNewline < 0 || lastFence <= firstNewline) {
-                throw new AiException("AI response has an invalid Markdown fence", false);
+                throw new AiException("AI response has an invalid Markdown fence");
             }
             json = json.substring(firstNewline + 1, lastFence).trim();
         }
@@ -178,7 +192,7 @@ public class DeepSeekAiClient implements AiClient {
                             DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                     .readTree(json);
         } catch (IOException exception) {
-            throw new AiException("AI response is not valid JSON", exception, false);
+            throw new AiException("AI response is not valid JSON", exception, -1, false);
         }
     }
 

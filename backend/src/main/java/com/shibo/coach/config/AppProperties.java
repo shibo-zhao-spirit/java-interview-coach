@@ -64,10 +64,10 @@ public record AppProperties(
             String apiKey,
             int timeoutSeconds,
             int maxRetries,
-            Long dailyBudgetUnits) {
+            String dailyBudgetUnits) {
 
         public static Ai defaults() {
-            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, 2, -1L);
+            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, 2, "-1");
         }
 
         private Ai withDefaults() {

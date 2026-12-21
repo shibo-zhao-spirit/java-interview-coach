@@ -31,10 +31,14 @@ class DeepSeekAiClientTest {
     void start() throws IOException {
         provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         provider.start();
+        client = newClient(3);
+    }
+
+    private DeepSeekAiClient newClient(int timeoutSeconds) {
         var endpoint = "http://127.0.0.1:" + provider.getAddress().getPort();
         var properties = new AppProperties(false, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
-                new AppProperties.Ai(endpoint, "fixture", "unused", 3, 0, -1L));
-        client = new DeepSeekAiClient(properties, new PromptBuilder(json), json);
+                new AppProperties.Ai(endpoint, "fixture", "unused", timeoutSeconds, 2, "-1"));
+        return new DeepSeekAiClient(properties, new PromptBuilder(json), json);
     }
 
     @AfterEach
@@ -67,6 +71,46 @@ class DeepSeekAiClientTest {
     void invalidPayloadFailsClosed(String data) {
         respond(data);
         assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOf(AiException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {402, 429, 503})
+    void doesNotRetryAProviderRequest(int status) {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        provider.createContext("/chat/completions", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                exchange.getRequestBody().readAllBytes();
+                exchange.sendResponseHeaders(status, -1);
+            }
+        });
+        assertThatThrownBy(() -> client.evaluate(request, null))
+                .isInstanceOfSatisfying(AiException.class, error -> {
+                    assertThat(error.usage()).isEqualTo(status < 500 ? 0 : -1);
+                    assertThat(error.openImmediately()).isEqualTo(status == 402);
+                });
+        assertThat(requests).hasValue(1);
+    }
+
+    @Test
+    void acceptedThenTimedOutRequestHasUncertainUsageAndIsOnlySentOnce() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        provider.createContext("/chat/completions", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                exchange.getRequestBody().readAllBytes();
+                exchange.sendResponseHeaders(200, 0);
+                try {
+                    Thread.sleep(1800);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        var quick = newClient(1);
+        assertThatThrownBy(() -> quick.evaluate(request, null))
+                .isInstanceOfSatisfying(AiException.class, error -> assertThat(error.usage()).isEqualTo(-1));
+        assertThat(requests).hasValue(1);
     }
 
     private void respond(String output) {

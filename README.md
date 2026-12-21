@@ -47,7 +47,8 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 - `APP_MOCK_ENABLED=true` 使用本地关键词模拟，无需 DeepSeek Key。页面和事件标记模拟评分。种子题按关键词匹配，自定义题可直接用评分点描述验证流程。
 - `APP_MOCK_ENABLED=false` 时调用 DeepSeek。将 Key 设置在环境变量 `DEEPSEEK_API_KEY` 中；不要将 Key 写入仓库。DeepSeek 使用 `DEEPSEEK_BASE_URL` 配置 API 地址，默认值见 `.env.example`。
-- `AI_DAILY_BUDGET_UNITS` 以 token 计，按上海自然日统计。开发默认 `-1` 不限量，`0` 直接展示参考答案，正数启用上限。每次 Mock 预留 150，真实调用预留输入估算和输出上限，成功后按返回用量结算。
+- `AI_DAILY_BUDGET_UNITS` 以 token 计，按上海自然日统计。仅 Mock 模式支持 `-1` 不限量；真实模式必须配置正整数，未配置、`0` 或无效值直接展示参考答案，不外呼。每次 Mock 预留 150，真实调用预留输入估算和输出上限，有可信用量则按实际 token 结算；已发出但用量不明按预留计入，不自动重发。Token 预留是保守估算，不是供应商账单。
+- 模型连续失败（默认 3 次，可设 `AI_BREAKER_FAILURE_THRESHOLD`）触发熔断；余额不足或凭证被拒会立即熔断。5 分钟后只允许一个半开探测；成功关闭，失败重新冷却。日预算耗尽不探测，上海零点启用新账本。单实例重启会把遗留预留一次性计入用量。
 - 回答接口为 `POST /api/v1/sessions/{id}/questions/{questionId}/answers`，请求带 `Idempotency-Key` 和 `answerText`。追答还要带当前 `followupId`，这样可以在不同追问中提交相同文字。见 [回答、恢复和报告协议](docs/SSE-EVENTS.md)。
 
 ## 追问与结算
@@ -66,7 +67,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | 4 轮次与日限额 | 已完成：游客 3 题×2 轮/日、登录 5 题×3 轮/日可选分类，选题随机且近 7 天降权、分类不足补齐标记，题目快照冻结，建轮幂等与进行中冲突 409，轮次恢复/放弃（不退额度），分类列表；mvn test 33/33（H2） |
 | 5 AI 适配与 Mock/SSE | 已完成，本地 Mock 与模拟提供商响应均已验证 |
 | 6 追问与评分结算 | [五项验收](docs/MODULE-6-ACCEPTANCE.md)通过，含合并评分、恢复、并发幂等、本轮报告和 30 份本地分档样本 |
-| 7 降级、预算与限流 | 已接入本题降级和预算检查，自动熔断和接口限流待实现 |
+| 7 降级、预算与限流 | 步骤 1：预算与持久化熔断；答题恢复与接口限流待后续步骤 |
 | 8 历史与错题本 | 未开始 |
 | 9 前端联调 | 本模块练习与本轮报告已可用，完整站点联调待进行 |
 | 10 部署上线 | 未开始 |
