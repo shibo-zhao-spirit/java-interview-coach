@@ -42,16 +42,16 @@ defineProps<{ result: Result }>()
 <style scoped>
 .results { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 22px }
 .result-title, .point { display: flex; align-items: baseline; justify-content: space-between; gap: 12px }
-.result-title b { font-size: 26px; color: var(--green) }
+.result-title b { font-size: 26px }
 .points { list-style: none; margin: 8px 0 20px; padding: 0 }
 li { border-bottom: 1px solid var(--line); padding: 12px 0 }
 .tag { margin-right: 6px }
-.missing { color: #a84420; background: #fff0e6 }
-.added { background: #e5f1ff; color: #275ea2 }
-small, .evidence { color: var(--quiet); font-size: 13px }
+.missing { border-color: black; font-weight: 600 }
+.added { border-style: dashed }
+small, .evidence { font-size: 13px }
 small { white-space: nowrap }
 .evidence { margin: 6px 0 0 }
-summary { cursor: pointer; font-weight: 600; color: var(--green) }
+summary { cursor: pointer; font-weight: 600 }
 details p { white-space: pre-line }
 @media (max-width: 560px) {
   .point { display: grid; gap: 4px }

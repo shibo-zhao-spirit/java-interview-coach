@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:8080',
+      // 保留浏览器访问的 Host，后端会校验写请求的 Origin。
+      '/api': { target: 'http://localhost:8080', changeOrigin: false },
       '/actuator': 'http://localhost:8080',
     },
   },

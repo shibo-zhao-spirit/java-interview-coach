@@ -3,7 +3,26 @@ export interface Config {
   remainingSessionsToday: number
   mockEnabled: boolean
   guestQuestionsPerSession: number
+  guestSessionsPerDay: number
   userQuestionsPerSession: number
+  userSessionsPerDay: number
+}
+
+export interface User {
+  id: string
+  email: string
+}
+
+export interface Category {
+  category: string
+  questionCount: number
+  privateQuestionCount: number
+}
+
+export interface Workspace {
+  user: User | null
+  config: Config
+  categories: Category[] | null
 }
 
 interface Original {
@@ -36,9 +55,12 @@ export interface Session {
   status: 'IN_PROGRESS' | 'SETTLED' | 'ABANDONED'
   currentIndex: number
   questionCount: number
+  category: string | null
+  supplementedQuestionCount: number
   remainingSessionsToday: number
   currentQuestion: null | {
     id: string
+    supplemented: boolean
     originalQuestion: Original
     status: 'ANSWERING' | 'FOLLOW_UP' | 'PROCESSING' | 'SCORED' | 'DEGRADED'
     interactionStatus: string
@@ -57,11 +79,50 @@ export interface Report {
   questions: { id: string, originalQuestion: Original, result: Result }[]
 }
 
+export class ApiError extends Error {
+  status: number
+  code: string
+  activeSessionId?: string
+
+  constructor(status: number, data: { message: string, code: string, activeSessionId?: string }) {
+    super(data.message || '请求失败，请重新加载。')
+    this.status = status
+    this.code = data.code
+    this.activeSessionId = data.activeSessionId
+  }
+}
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api/v1/' + path, { signal: AbortSignal.timeout(12000), ...options })
+  if (response.status === 204) return undefined as T
   const data = await response.json()
-  if (!response.ok) throw new Error(data.message || '请求失败，请重新加载。')
+  if (!response.ok) throw new ApiError(response.status, data)
   return data
+}
+
+export function post<T>(path: string, body?: unknown, key?: string) {
+  const headers = new Headers()
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (key) headers.set('Idempotency-Key', key)
+  return api<T>(path, { method: 'POST', headers, body: JSON.stringify(body) })
+}
+
+export async function currentUser() {
+  try {
+    return await api<User>('me')
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return null
+    throw e
+  }
+}
+
+export async function loadWorkspace(): Promise<Workspace> {
+  const [user, config, categories] = await Promise.all([
+    currentUser(), api<Config>('config'),
+    // 分类暂时不可用时，仍允许恢复进行中的轮次。
+    api<Category[]>('categories').catch(() => null)
+  ])
+  return { user, config, categories }
 }
 
 // SSE 只更新处理阶段。收到终态或断开时都从服务端恢复完整时间线。

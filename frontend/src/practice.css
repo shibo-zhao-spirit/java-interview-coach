@@ -1,84 +1,71 @@
 * { box-sizing: border-box }
 :root {
-  --green: #116854;
-  --quiet: #576966;
-  --line: #dce5df;
-  font: 16px/1.7 "Segoe UI", "Microsoft YaHei", sans-serif;
-  color: #182e2a;
-  background: #f4f7f4;
-  font-synthesis: none;
+  --line: #dedede;
+  font: 16px/1.65 "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: black;
+  background: white;
 }
 body, h1, h2, h3, h4, p { margin: 0 }
+#app { display: flex; min-height: 100dvh }
 p { margin-top: 10px; white-space: pre-wrap }
-h1, h2 { font-size: clamp(21px, 3.5vw, 27px); line-height: 1.52; letter-spacing: -.02em }
+h1, h2 { font-size: clamp(21px, 3.5vw, 27px); line-height: 1.52 }
 h2 { font-size: 20px }
 h4 { margin-top: 16px }
-header { background: white; border-bottom: 1px solid var(--line) }
-.bar, .brand, .meta, .actions, .error, .progress, .report-head {
+svg { flex: none }
+dialog::backdrop { background: rgb(0 0 0 / 22%) }
+:focus-visible { outline: 2px solid black; outline-offset: 3px }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  cursor: pointer; border-radius: 9px; border: 1px solid transparent; padding: 10px 20px;
+  background: white; color: black; font: inherit; font-weight: 600;
+}
+button:disabled { cursor: default; opacity: .5 }
+button:enabled:hover:not(.link) { background: #f5f5f5 }
+.primary { border: 1.5px solid black; padding: 11px 22px; gap: 20px; box-shadow: inset 0 0 0 .5px black }
+.primary:enabled:hover { box-shadow: inset 0 0 0 1px black }
+.icon-button { padding: 7px }
+.link {
+  display: inline; border: none; white-space: nowrap; background: white;
+  text-decoration: underline; text-underline-offset: 3px; padding: 0;
+}
+.tag {
+  display: inline-block; border-radius: 6px; padding: 2px 8px;
+  border: 1px solid var(--line); font-size: 12px; white-space: nowrap;
+}
+.card {
+  padding: clamp(22px, 4vw, 36px);
+  margin-bottom: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.actions, .error, .progress, .report-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
-.bar { max-width: 1080px; margin: auto; padding: 17px 24px }
-.brand { font-weight: 700; font-size: 18px }
-.meta, small { color: var(--quiet); font-size: 14px }
-.tag {
-  display: inline-block; border-radius: 5px; padding: 2px 8px;
-  background: #e7f5ec; color: var(--green); font-size: 13px; font-weight: 600;
-}
-main { max-width: 824px; margin: 44px auto 80px; padding: 0 20px; overflow-wrap: anywhere }
-.card {
-  padding: clamp(22px, 5vw, 40px);
-  margin-bottom: 20px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: 0 4px 18px #16342305;
-}
-.intro { max-width: 670px; margin: 10vh auto 0; padding: clamp(28px, 6vw, 58px) }
-.intro h1 { font-size: clamp(27px, 6vw, 40px) }
-.intro p { max-width: 32em; color: var(--quiet); margin: 12px 0 22px }
-.facts { display: flex; gap: 32px; color: var(--quiet); margin-bottom: 32px; font-size: 14px }
-.facts b { font-size: 24px; color: #182e2a }
-.eyebrow, .progress, .pending { color: var(--green); font-weight: 600; font-size: 14px }
+.eyebrow, .progress, .pending { font-weight: 600; font-size: 14px }
 .eyebrow { margin-bottom: 10px }
 .progress { margin: 0 2px 18px }
 .steps { display: flex; gap: 6px; max-width: 45%; flex: 1 }
-.steps i { flex: 1; height: 6px; border-radius: 3px; background: #dce5df }
-.steps .filled { background: var(--green) }
-label { display: block; font-weight: 600; margin: 26px 0 8px }
+.steps i { flex: 1; height: 5px; border-radius: 3px; background: var(--line) }
+.steps .filled { background: black }
+.supplement { font-size: 14px; margin-bottom: 14px }
+.answer-form label { display: block; font-weight: 600; margin: 26px 0 8px }
 textarea {
-  display: block; background: #fcfdfc; color: inherit; font: inherit; width: 100%; resize: vertical;
-  border: 1px solid #adbfba; border-radius: 10px; padding: 16px;
+  display: block; background: white; color: inherit; font: inherit; width: 100%; resize: vertical;
+  border: 1px solid #bbb; border-radius: 10px; padding: 16px;
 }
-:focus-visible { outline: 3px solid #40a78d77; outline-offset: 2px }
 .actions { margin-top: 18px }
-button {
-  cursor: pointer; border-radius: 9px; border: none; padding: 11px 21px;
-  background: var(--green); color: white; font: inherit; font-weight: 600;
-}
-button span { margin-left: 10px }
-button:disabled { cursor: default; opacity: .5 }
-button:enabled:hover { background: #0b513f }
-.actions button { margin-left: auto }
+.actions .primary { margin-left: auto }
 .timeline { border-top: 1px solid var(--line); margin-top: 22px }
 .answer, .followup { margin-top: 18px }
-.timeline strong { font-size: 14px; color: var(--quiet) }
+.timeline strong { font-size: 14px }
 .timeline p { margin-top: 4px }
-.followup { background: #eff8f3; padding: 14px 18px; border-left: 3px solid var(--green) }
-.followup strong { color: var(--green) }
+.followup { padding: 4px 16px; border-left: 3px solid black }
 .pending { margin-top: 24px }
-.notice { padding: 14px 18px; background: #fff1dc; color: #73400d; border-radius: 10px; margin: 0 0 20px }
-.link, .link:enabled:hover { background: transparent; color: inherit; text-decoration: underline; white-space: nowrap; padding: 0 }
+.notice { padding: 14px 18px; border: 1px solid; border-radius: 10px; margin: 0 0 20px; font-size: 14px }
 .report-head { margin-bottom: 24px }
-.total { color: var(--green) }
 .total b { font-size: 36px }
 @media (max-width: 560px) {
-  .bar { padding: 12px 16px }
-  .meta { flex-direction: column; align-items: flex-end; font-size: 12px; gap: 2px }
-  .brand, .facts { gap: 10px }
-  .facts { flex-wrap: wrap; column-gap: 20px }
-  main { padding: 0 12px; margin-top: 24px }
-  .card { border-radius: 12px; padding: 19px }
-  .intro { padding: 28px 22px }
-  .progress, .tag { font-size: 12px }
-  .actions button { padding: 10px 16px }
+  .card { border-radius: 12px; padding: 18px }
+  .progress { font-size: 12px }
+  .actions button { padding: 10px 14px; gap: 10px }
 }
