@@ -12,6 +12,7 @@ import com.shibo.coach.entity.SessionQuestion;
 import com.shibo.coach.mapper.AnswerSubmissionMapper;
 import com.shibo.coach.mapper.QuestionFollowupMapper;
 import com.shibo.coach.mapper.SessionQuestionMapper;
+import com.shibo.coach.mistake.MistakeBookService;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
 import com.shibo.coach.web.BurstLimiter;
 import jakarta.annotation.PostConstruct;
@@ -41,12 +42,14 @@ public class AnswerService {
     private final ObjectMapper json;
     private final Clock clock;
     private final BurstLimiter burst;
+    private final MistakeBookService mistakes;
     private final TransactionTemplate transactions;
 
     public AnswerService(SessionService sessions, SessionQuestionMapper questions,
                          AnswerSubmissionMapper answers, QuestionFollowupMapper followups,
                          BudgetedAi ai, AppProperties properties, ObjectMapper json, Clock clock,
-                         PlatformTransactionManager transactionManager, BurstLimiter burst) {
+                         PlatformTransactionManager transactionManager, BurstLimiter burst,
+                         MistakeBookService mistakes) {
         this.sessions = sessions;
         this.questions = questions;
         this.answers = answers;
@@ -56,12 +59,13 @@ public class AnswerService {
         this.json = json;
         this.clock = clock;
         this.burst = burst;
+        this.mistakes = mistakes;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
     public record Prepared(SessionQuestion question, AnswerSubmission answer,
                            List<AnswerSubmission> history, List<QuestionFollowup> followups,
-                           boolean replay) {
+                           UUID userId, boolean replay) {
         UUID interactionId() {
             return answer.getFollowupId() == null ? answer.getId() : answer.getFollowupId();
         }
@@ -80,14 +84,14 @@ public class AnswerService {
         var prompts = followups.findBySessionQuestionId(q.getId());
         for (AnswerSubmission existing : history) {
             if (key.equals(existing.getIdempotencyKey())) {
-                return new Prepared(q, existing, history, prompts, true);
+                return new Prepared(q, existing, history, prompts, session.getUserId(), true);
             }
         }
         // 新键的网络重试也不能误作下一答。不同追问可以用各自的 ID 提交相同文字。
         for (AnswerSubmission existing : history.reversed()) {
             if (text.equals(existing.getAnswerText())
                     && (followupId == null || followupId.equals(existing.getFollowupId()))) {
-                return new Prepared(q, existing, history, prompts, true);
+                return new Prepared(q, existing, history, prompts, session.getUserId(), true);
             }
         }
         if (!"IN_PROGRESS".equals(session.getStatus())) {
@@ -121,7 +125,7 @@ public class AnswerService {
         q.setAnswerVersion(q.getAnswerVersion() + 1);
         q.setProcessingPhase(phase);
         q.setMock(properties.mockEnabled());
-        return new Prepared(q, answer, history, prompts, false);
+        return new Prepared(q, answer, history, prompts, session.getUserId(), false);
     }
 
     public StreamingResponseBody stream(Prepared prepared) {
@@ -207,8 +211,15 @@ public class AnswerService {
             return;
         }
         double total = assessment.totalScore();
-        if (questions.settleScored(q.getId(), q.getAnswerVersion(), total,
-                json.writeValueAsString(assessment.points())) == 1) {
+        String scoreJson = json.writeValueAsString(assessment.points());
+        boolean scored = Boolean.TRUE.equals(transactions.execute(tx -> {
+            if (questions.settleScored(q.getId(), q.getAnswerVersion(), total, scoreJson) != 1) {
+                return false;
+            }
+            mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, snapshot.maxScore());
+            return true;
+        }));
+        if (scored) {
             writer.score(snapshot, total, assessment.points());
         } else {
             lostProcessing(sameProcessingVersion(q), snapshot, writer);

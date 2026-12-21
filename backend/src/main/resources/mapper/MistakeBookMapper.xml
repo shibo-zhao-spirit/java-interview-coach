@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.MistakeBookMapper">
+    <insert id="insertIfAbsent">
+        INSERT INTO mistake_book_items (id, user_id, question_id, best_score, latest_score, latest_session_id,
+                                        added_at, updated_at)
+        VALUES (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+                #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+                #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+                #{bestScore}, #{latestScore},
+                #{latestSessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+                #{addedAt}, #{updatedAt})
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <update id="updateIfPresent">
+        UPDATE mistake_book_items
+        SET best_score = CASE WHEN best_score IS NULL OR best_score &lt; #{latestScore}
+                              THEN #{latestScore} ELSE best_score END,
+            latest_score = #{latestScore},
+            latest_session_id = #{latestSessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER},
+            updated_at = GREATEST(updated_at, #{updatedAt})
+        WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND question_id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </update>
+</mapper>
