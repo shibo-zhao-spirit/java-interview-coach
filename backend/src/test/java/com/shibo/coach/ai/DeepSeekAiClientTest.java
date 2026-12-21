@@ -37,7 +37,7 @@ class DeepSeekAiClientTest {
     private DeepSeekAiClient newClient(int timeoutSeconds) {
         var endpoint = "http://127.0.0.1:" + provider.getAddress().getPort();
         var properties = new AppProperties(false, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
-                new AppProperties.Ai(endpoint, "fixture", "unused", timeoutSeconds, 2, "-1"));
+                new AppProperties.Ai(endpoint, "fixture", "unused", timeoutSeconds, "-1"));
         return new DeepSeekAiClient(properties, new PromptBuilder(json), json);
     }
 
@@ -109,7 +109,7 @@ class DeepSeekAiClientTest {
         });
         var quick = newClient(1);
         assertThatThrownBy(() -> quick.evaluate(request, null))
-                .isInstanceOfSatisfying(AiException.class, error -> assertThat(error.usage()).isEqualTo(-1));
+                .isInstanceOfSatisfying(AiException.TimedOut.class, error -> assertThat(error.usage()).isEqualTo(-1));
         assertThat(requests).hasValue(1);
     }
 

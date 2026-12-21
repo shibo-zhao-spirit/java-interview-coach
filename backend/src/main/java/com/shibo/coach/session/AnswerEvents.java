@@ -15,6 +15,7 @@ final class AnswerEvents {
     private final AnswerService.Prepared submission;
     private final ObjectMapper json;
     private boolean disconnected;
+    private boolean terminal;
     private int sequence;
 
     AnswerEvents(OutputStream output, AnswerService.Prepared submission, ObjectMapper json) {
@@ -54,10 +55,11 @@ final class AnswerEvents {
 
     void done(String status) {
         send("done", Map.of("status", status));
+        terminal = true;
     }
 
     private void send(String type, Map<String, ?> fields) {
-        if (disconnected) {
+        if (disconnected || terminal) {
             return;
         }
         Map<String, Object> data = new LinkedHashMap<>();

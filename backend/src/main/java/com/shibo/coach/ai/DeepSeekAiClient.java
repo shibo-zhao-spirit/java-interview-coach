@@ -12,6 +12,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -82,7 +83,13 @@ public class DeepSeekAiClient implements AiClient {
         HttpResponse<String> response;
         try {
             response = future.get(ai.timeoutSeconds(), TimeUnit.SECONDS);
-        } catch (TimeoutException | ExecutionException exception) {
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            throw new AiException.TimedOut(exception);
+        } catch (ExecutionException exception) {
+            if (exception.getCause() instanceof HttpTimeoutException cause) {
+                throw new AiException.TimedOut(cause);
+            }
             future.cancel(true);
             throw new AiException("AI request failed", exception, -1, false);
         } catch (InterruptedException exception) {

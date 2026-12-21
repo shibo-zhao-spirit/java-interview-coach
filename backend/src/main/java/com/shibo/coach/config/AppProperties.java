@@ -63,11 +63,10 @@ public record AppProperties(
             String model,
             String apiKey,
             int timeoutSeconds,
-            int maxRetries,
             String dailyBudgetUnits) {
 
         public static Ai defaults() {
-            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, 2, "-1");
+            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, "-1");
         }
 
         private Ai withDefaults() {
@@ -77,7 +76,6 @@ public record AppProperties(
                     model == null || model.isBlank() ? defaults.model() : model,
                     apiKey == null ? defaults.apiKey() : apiKey,
                     timeoutSeconds <= 0 ? defaults.timeoutSeconds() : timeoutSeconds,
-                    maxRetries < 0 ? defaults.maxRetries() : maxRetries,
                     dailyBudgetUnits == null ? defaults.dailyBudgetUnits() : dailyBudgetUnits);
         }
     }

@@ -13,8 +13,9 @@ import com.shibo.coach.mapper.AnswerSubmissionMapper;
 import com.shibo.coach.mapper.QuestionFollowupMapper;
 import com.shibo.coach.mapper.SessionQuestionMapper;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -37,11 +38,12 @@ public class AnswerService {
     private final BudgetedAi ai;
     private final AppProperties properties;
     private final ObjectMapper json;
+    private final Clock clock;
     private final TransactionTemplate transactions;
 
     public AnswerService(SessionService sessions, SessionQuestionMapper questions,
                          AnswerSubmissionMapper answers, QuestionFollowupMapper followups,
-                         BudgetedAi ai, AppProperties properties, ObjectMapper json,
+                         BudgetedAi ai, AppProperties properties, ObjectMapper json, Clock clock,
                          PlatformTransactionManager transactionManager) {
         this.sessions = sessions;
         this.questions = questions;
@@ -50,6 +52,7 @@ public class AnswerService {
         this.ai = ai;
         this.properties = properties;
         this.json = json;
+        this.clock = clock;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -104,7 +107,7 @@ public class AnswerService {
         answer.setKind(initial ? "INITIAL" : "FOLLOW_UP");
         answer.setSequenceNo(q.getFollowUpCount());
         answer.setFollowupId(initial ? null : q.getActiveInteractionId());
-        answer.setCreatedAt(Instant.now());
+        answer.setCreatedAt(clock.instant());
         String phase = q.getFollowUpCount() < Assessment.MAX_FOLLOWUPS ? "ASSESSING" : "SCORING";
         if (questions.markProcessing(q.getId(), q.getAnswerVersion(), phase,
                 properties.mockEnabled(), answer.getCreatedAt()) != 1) {
@@ -126,6 +129,16 @@ public class AnswerService {
                 replay(prepared, snapshot, writer);
                 return;
             }
+            var current = sameProcessingVersion(q);
+            if (current == null || !"PROCESSING".equals(current.getStatus())) {
+                lostProcessing(current, snapshot, writer);
+                return;
+            }
+            var started = current.getProcessingStartedAt();
+            if (started == null || !started.isAfter(clock.instant().minusSeconds(processingTimeoutSeconds()))) {
+                degrade(q, snapshot, writer, "AI_TIMEOUT");
+                return;
+            }
             writer.processing(q.getProcessingPhase());
             try {
                 process(prepared, snapshot, writer);
@@ -133,7 +146,12 @@ public class AnswerService {
                 // 不记录原始答案、模型响应、凭据和 SQL 参数。
                 log.warn("答题处理失败 interaction={} cause={}", prepared.interactionId(),
                         e.getClass().getSimpleName());
-                degrade(q, snapshot, writer, e instanceof AiException ? "AI_UNAVAILABLE" : "PROCESSING_ERROR");
+                String code = switch (e) {
+                    case AiException.TimedOut ignored -> "AI_TIMEOUT";
+                    case AiException ignored -> "AI_UNAVAILABLE";
+                    default -> "PROCESSING_ERROR";
+                };
+                degrade(q, snapshot, writer, code);
             }
         };
     }
@@ -162,6 +180,7 @@ public class AnswerService {
         if ("ASSESSING".equals(q.getProcessingPhase())) {
             String phase = ask ? "GENERATING_FOLLOW_UP" : "SCORING";
             if (questions.finishAssessment(q.getId(), q.getAnswerVersion(), phase) != 1) {
+                lostProcessing(sameProcessingVersion(q), snapshot, writer);
                 return;
             }
             writer.processing(phase);
@@ -178,6 +197,8 @@ public class AnswerService {
             QuestionFollowup next = followup(q, snapshot, target);
             if (publish(q, next, json.writeValueAsString(assessment))) {
                 writer.followup(next);
+            } else {
+                lostProcessing(sameProcessingVersion(q), snapshot, writer);
             }
             return;
         }
@@ -185,6 +206,8 @@ public class AnswerService {
         if (questions.settleScored(q.getId(), q.getAnswerVersion(), total,
                 json.writeValueAsString(assessment.points())) == 1) {
             writer.score(snapshot, total, assessment.points());
+        } else {
+            lostProcessing(sameProcessingVersion(q), snapshot, writer);
         }
     }
 
@@ -201,7 +224,7 @@ public class AnswerService {
         next.setSequenceNo(q.getFollowUpCount() + 1);
         next.setPrompt(prompt);
         next.setTargetCriteriaJson(json.writeValueAsString(List.of(target)));
-        next.setCreatedAt(Instant.now());
+        next.setCreatedAt(clock.instant());
         return next;
     }
 
@@ -219,6 +242,22 @@ public class AnswerService {
     private void degrade(SessionQuestion q, QuestionSnapshot snapshot, AnswerEvents writer, String code) {
         if (questions.settleDegraded(q.getId(), q.getAnswerVersion(), code) == 1) {
             writer.degraded(snapshot, code);
+        } else {
+            lostProcessing(sameProcessingVersion(q), snapshot, writer);
+        }
+    }
+
+    private SessionQuestion sameProcessingVersion(SessionQuestion original) {
+        SessionQuestion current = questions.findById(original.getId());
+        return current != null && current.getAnswerVersion() == original.getAnswerVersion() ? current : null;
+    }
+
+    /** 收尾失败时只回放同一版本的权威降级，绝不把后续交互的结果发给旧流。 */
+    private void lostProcessing(SessionQuestion current, QuestionSnapshot snapshot, AnswerEvents writer) {
+        if (current != null && "DEGRADED".equals(current.getStatus())) {
+            writer.degraded(snapshot, current.getDegradedCode());
+        } else {
+            writer.done("PROCESSING");
         }
     }
 
@@ -228,6 +267,13 @@ public class AnswerService {
         for (var followup : prepared.followups()) {
             if (followup.getSequenceNo() == nextSequence) {
                 writer.followup(followup);
+                return;
+            }
+        }
+        if ("PROCESSING".equals(q.getStatus())) {
+            var current = sameProcessingVersion(q);
+            if (current != null && "DEGRADED".equals(current.getStatus())) {
+                writer.degraded(snapshot, current.getDegradedCode());
                 return;
             }
         }
@@ -241,11 +287,20 @@ public class AnswerService {
         }
     }
 
-    /** 进程重启或异步请求未启动时，超时后只降级，不重放付费调用。 */
+    /** 单实例启动时先完成预算遗留预留结算，再收尾上一进程中断的题目，不重放模型调用。 */
+    @PostConstruct
+    void recoverInterruptedAnswers() {
+        questions.recoverInterruptedProcessing();
+    }
+
+    /** 只改仍在处理的题目；模型回调由状态和答题版本共同裁决。 */
     @Scheduled(fixedDelay = 15000)
     public void expireStalledAnswers() {
-        long deadline = (long) properties.ai().timeoutSeconds() * (1L + properties.ai().maxRetries()) + 10;
-        questions.expireProcessing(Instant.now().minusSeconds(deadline));
+        questions.expireProcessing(clock.instant().minusSeconds(processingTimeoutSeconds()));
+    }
+
+    private long processingTimeoutSeconds() {
+        return properties.ai().timeoutSeconds() + 10L;
     }
 
     private static ApiException notAnswerable() {

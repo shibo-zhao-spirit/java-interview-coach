@@ -15,6 +15,12 @@ public class AiException extends RuntimeException {
         this.openImmediately = openImmediately;
     }
 
+    public static final class TimedOut extends AiException {
+        public TimedOut(Throwable cause) {
+            super("AI request timed out", cause, -1, false);
+        }
+    }
+
     long usage() {
         return usage;
     }

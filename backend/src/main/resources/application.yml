@@ -45,4 +45,3 @@ app:
     model: ${DEEPSEEK_MODEL:deepseek-chat}
     api-key: ${DEEPSEEK_API_KEY:}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:60}
-    max-retries: ${AI_MAX_RETRIES:2}

@@ -187,7 +187,7 @@ class BudgetedAiTest {
     private BudgetedAi service(AiClient ai, Clock clock, boolean mock, String limit) {
         return new BudgetedAi(ai, new PromptBuilder(json), budget,
                 new AppProperties(mock, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
-                        new AppProperties.Ai(null, null, "", 3, 0, limit)), clock, 3);
+                        new AppProperties.Ai(null, null, "", 3, limit)), clock, 3);
     }
 
     private String state(AdjustableClock clock) {

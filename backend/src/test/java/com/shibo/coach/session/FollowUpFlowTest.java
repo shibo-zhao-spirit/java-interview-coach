@@ -8,6 +8,7 @@ import com.shibo.coach.ai.AiClient.AiResult;
 import com.shibo.coach.ai.AiClient.CriterionScore;
 import com.shibo.coach.ai.AiException;
 import jakarta.servlet.http.Cookie;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -311,11 +312,52 @@ class FollowUpFlowTest {
             answers.expireStalledAnswers();
             return assess(call.getArgument(0));
         }).when(ai).evaluate(any(), any());
-        assertThat(submit("late", "哈希定位")).doesNotContain("event: followup", "event: score");
+        long before = used();
+        String original = submit("late", "哈希定位");
+        assertDegradedOnce(original, "AI_TIMEOUT");
+        assertThat(used() - before).isEqualTo(15);
         assertThat(current().get("followups")).isEmpty();
         assertThat(current().at("/result/degradedCode").asText()).isEqualTo("AI_TIMEOUT");
-        assertThat(submit("late", "哈希定位")).contains("event: degraded", "AI_TIMEOUT");
+        assertDegradedOnce(submit("late", "哈希定位"), "AI_TIMEOUT");
+        assertThat(used() - before).isEqualTo(15);
+        assertThat(finish().get("totalScore").isNull()).isTrue();
         verify(ai).evaluate(any(), any());
+    }
+
+    @Test
+    void paidTimeoutAndSameKeyReplayGiveOneDegradedTerminalWithoutASecondCharge() throws Exception {
+        doThrow(new AiException.TimedOut(new java.util.concurrent.TimeoutException()))
+                .when(ai).evaluate(any(), any());
+        long before = used();
+        assertDegradedOnce(submit("timedout", "哈希定位"), "AI_TIMEOUT");
+        assertThat(used() - before).isEqualTo(150);
+        assertDegradedOnce(submit("timedout", "哈希定位"), "AI_TIMEOUT");
+        assertThat(used() - before).isEqualTo(150);
+        verify(ai).evaluate(any(), any());
+        assertThat(finish().get("scoreStatus").asText()).isEqualTo("DEGRADED");
+    }
+
+    @Test
+    void queuedExpiredProcessingDoesNotCallProviderOrReserveMoney() throws Exception {
+        var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id), null,
+                guest.getValue(), "queued", "哈希定位", null);
+        db.update("UPDATE session_questions SET processing_started_at=? WHERE id=?",
+                Instant.now().minusSeconds(3600), UUID.fromString(id));
+        long before = used();
+        var output = new ByteArrayOutputStream();
+        answers.stream(prepared).writeTo(output);
+        assertDegradedOnce(output.toString(StandardCharsets.UTF_8), "AI_TIMEOUT");
+        assertDegradedOnce(submit("queued", "哈希定位"), "AI_TIMEOUT");
+        assertThat(used()).isEqualTo(before);
+        verifyNoInteractions(ai);
+    }
+
+    private void assertDegradedOnce(String stream, String code) {
+        assertThat(stream).contains(code, "参考答案", "\"status\":\"DEGRADED\"")
+                .doesNotContain("event: followup", "event: score", "\"totalScore\":");
+        assertThat(stream.split("event: degraded", -1)).hasSize(2);
+        assertThat(stream.split("event: done", -1)).hasSize(2);
+        assertThat(stream.indexOf("event: degraded")).isLessThan(stream.indexOf("event: done"));
     }
 
     @Test

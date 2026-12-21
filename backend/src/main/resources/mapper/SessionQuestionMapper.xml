@@ -53,6 +53,11 @@
         ORDER BY sort_order
     </select>
 
+    <select id="findById" resultMap="sessionQuestionResultMap">
+        <include refid="columns"/>
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler}
+    </select>
+
     <select id="lockForAnswer" resultMap="sessionQuestionResultMap">
         <include refid="columns"/>
         WHERE session_id = #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler}
@@ -107,7 +112,7 @@
 
     <sql id="degrade">
         UPDATE session_questions
-        SET status = 'DEGRADED', score_status = 'DEGRADED',
+        SET status = 'DEGRADED', score_status = 'DEGRADED', total_score = NULL, score_json = NULL,
             processing_phase = NULL, processing_started_at = NULL, assessment_json = NULL,
             active_interaction_id = NULL
     </sql>
@@ -117,9 +122,14 @@
         <include refid="ownsProcessing"/>
     </update>
 
+    <update id="recoverInterruptedProcessing">
+        <include refid="degrade"/>, degraded_code = 'AI_RESTARTED'
+        WHERE status = 'PROCESSING'
+    </update>
+
     <update id="expireProcessing">
         <include refid="degrade"/>, degraded_code = 'AI_TIMEOUT'
-        WHERE processing_started_at &lt; #{before}
+        WHERE (processing_started_at IS NULL OR processing_started_at &lt;= #{before})
           AND status = 'PROCESSING'
     </update>
 </mapper>

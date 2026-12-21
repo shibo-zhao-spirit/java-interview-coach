@@ -60,7 +60,7 @@ data: {"type":"score","sessionId":"s","sessionQuestionId":"q","interactionId":"f
 
 要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0，含糊可得 1 至 2 的部分分，3 至 5 表示明确覆盖。证据必须能在回答中找到。未覆盖或仍含糊的要点记 `missing=true`。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。只有题目已结算时才返回这些信息。
 
-无法有效评分时发送 `degraded`，再发送 `done(DEGRADED)`。原因包括 `AI_UNAVAILABLE`、`AI_BUDGET_EXCEEDED`、`AI_TIMEOUT` 和 `PROCESSING_ERROR`。
+无法有效评分时发送 `degraded`，再发送 `done(DEGRADED)`。原因包括 `AI_UNAVAILABLE`、`AI_BUDGET_EXCEEDED`、`AI_TIMEOUT` 、`AI_RESTARTED` 和 `PROCESSING_ERROR`。
 
 ```text
 id: f1:2
@@ -70,7 +70,7 @@ data: {"type":"degraded","sessionId":"s","sessionQuestionId":"q","interactionId"
 
 ## 恢复与结算
 
-- 启动时从 `GET /config` 取得 `activeSessionId`。SSE 结束、断线或收到错误后调用 `GET /sessions/{id}`。仅当当前题为 `PROCESSING` 时继续轮询，不重新提交回答。超时任务会将滞留的处理降级。
+- 启动时从 `GET /config` 取得 `activeSessionId`。SSE 结束、断线或收到错误后调用 `GET /sessions/{id}`。仅当当前题为 `PROCESSING` 时继续轮询，不重新提交回答。超时任务会将滞留的处理降级为 `AI_TIMEOUT`；单实例重启时，上一进程仍为 `PROCESSING` 的题目直接降级为 `AI_RESTARTED`，不重发模型调用。预算遗留预留按上限只结算一次。仍连着的旧流收到迟到结果时只返回同一答题版本的降级和结束事件，不发送评分或追问。
 - `currentQuestion.originalQuestion` 始终提供原题。按 `sequenceNo` 排列 `answers` 和 `followups`，0 为初答，1、2 为对应的追问及追答。结算后 `result.score` 与事件 `criteria` 使用相同的要点结构，未评分时 `score`、`totalScore` 均为 null。
 - 题目结算后调用 `POST /sessions/{id}/questions/{questionId}/next`。最后一题调用后轮次为 `SETTLED`，随后用 `GET /sessions/{id}/report` 获取报告，提前访问返回 409。
 - 报告含 `scoreStatus`、`totalScore`、`maxScore`、`scoredMaxScore` 和 `questions[]`。每题含 `originalQuestion`、`followUpCount` 和 `result`。部分未评分时状态为 `PARTIAL`，展示已评分题得分之和与 `scoredMaxScore`。全部未评分时状态为 `DEGRADED`，总分为 null。

@@ -42,13 +42,19 @@
         WHERE code = #{code}
     </select>
 
+    <sql id="visibleTo">
+        visibility = 'public'
+        <if test="userId != null">
+            OR owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+        </if>
+    </sql>
+
     <select id="findVisibleIds" resultMap="questionResultMap">
         SELECT id
         FROM questions
         WHERE active = TRUE
           AND (
-              visibility = 'public'
-              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+              <include refid="visibleTo"/>
           )
         ORDER BY id
     </select>
@@ -59,8 +65,7 @@
         WHERE id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
           AND active = TRUE
           AND (
-              visibility = 'public'
-              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+              <include refid="visibleTo"/>
           )
     </select>
 
@@ -86,8 +91,7 @@
         FROM questions
         WHERE active = TRUE
           AND (
-              visibility = 'public'
-              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+              <include refid="visibleTo"/>
           )
         ORDER BY code
     </select>
@@ -106,8 +110,7 @@
         FROM questions
         WHERE active = TRUE
           AND (
-              visibility = 'public'
-              OR (#{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER} IS NOT NULL AND owner_user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER})
+              <include refid="visibleTo"/>
           )
         GROUP BY category
         ORDER BY category

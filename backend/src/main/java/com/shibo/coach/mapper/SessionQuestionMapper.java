@@ -14,6 +14,8 @@ public interface SessionQuestionMapper {
 
     List<SessionQuestion> findBySessionIdOrderBySortOrder(@Param("sessionId") UUID sessionId);
 
+    SessionQuestion findById(@Param("id") UUID id);
+
     SessionQuestion lockForAnswer(@Param("sessionId") UUID sessionId,
                                   @Param("questionId") UUID questionId);
 
@@ -36,6 +38,8 @@ public interface SessionQuestionMapper {
 
     int settleDegraded(@Param("id") UUID id, @Param("answerVersion") int answerVersion,
                        @Param("code") String code);
+
+    int recoverInterruptedProcessing();
 
     int expireProcessing(@Param("before") Instant before);
 }
