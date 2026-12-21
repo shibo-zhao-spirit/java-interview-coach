@@ -29,6 +29,7 @@ import com.shibo.coach.session.SessionModels.ReportQuestion;
 import com.shibo.coach.session.SessionModels.ReportView;
 import com.shibo.coach.session.SessionModels.ResultView;
 import com.shibo.coach.session.SessionModels.SessionView;
+import com.shibo.coach.web.BurstLimiter;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -76,6 +77,7 @@ public class SessionService {
     private final DailyUsageMapper dailyUsageMapper;
     private final QuestionSnapshotService snapshots;
     private final AppProperties properties;
+    private final BurstLimiter burst;
     private final ObjectProvider<SessionService> self;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -87,7 +89,7 @@ public class SessionService {
                           DailyUsageMapper dailyUsageMapper,
                           QuestionSnapshotService snapshots,
                           AppProperties properties,
-                          ObjectProvider<SessionService> self) {
+                          ObjectProvider<SessionService> self, BurstLimiter burst) {
         this.sessionMapper = sessionMapper;
         this.sessionQuestionMapper = sessionQuestionMapper;
         this.answerMapper = answerMapper;
@@ -97,6 +99,7 @@ public class SessionService {
         this.snapshots = snapshots;
         this.properties = properties;
         this.self = self;
+        this.burst = burst;
     }
 
     public String newGuestToken() {
@@ -135,6 +138,7 @@ public class SessionService {
         if (existing != null) {
             return new CreateResult(detail(existing, userId, guestToken, ip), false);
         }
+        burst.check(BurstLimiter.Route.START, ip);
         findActive(userId, guestToken).ifPresent(active -> {
             throw activeConflict(active.getId());
         });

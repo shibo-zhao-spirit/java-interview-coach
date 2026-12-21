@@ -134,7 +134,8 @@ public class SessionController {
         }
         Identity identity = identity(request, false);
         AnswerService.Prepared prepared = answerService.prepare(id, questionId,
-                identity.userId(), identity.guestToken(), rawKey.trim(), answerText, body.followupId());
+                identity.userId(), identity.guestToken(), rawKey.trim(), answerText, body.followupId(),
+                request.getRemoteAddr());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-cache")
                 .header("X-Accel-Buffering", "no")

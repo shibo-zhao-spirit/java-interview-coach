@@ -3,7 +3,7 @@ server:
   forward-headers-strategy: native
   tomcat:
     remoteip:
-      internal-proxies: ${SERVER_TRUSTED_PROXIES:127\\.0\\.0\\.1|::1|172\\.1[6-9]\\.\\d{1,3}\\.\\d{1,3}|172\\.2[0-9]\\.\\d{1,3}\\.\\d{1,3}|172\\.3[0-1]\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}}
+      internal-proxies: '${SERVER_TRUSTED_PROXIES:^$}'
 spring:
   application:
     name: interview-coach
@@ -38,6 +38,11 @@ app:
   questions-path: ${QUESTIONS_PATH:classpath:questions.json}
   session-days: ${APP_SESSION_DAYS:7}
   cookie-secure: ${APP_COOKIE_SECURE:true}
+  burst:
+    window-seconds: ${API_BURST_WINDOW_SECONDS:60}
+    start-limit: ${API_BURST_START_LIMIT:12}
+    answer-limit: ${API_BURST_ANSWER_LIMIT:20}
+    login-limit: ${API_BURST_LOGIN_LIMIT:8}
   ai:
     breaker-failure-threshold: ${AI_BREAKER_FAILURE_THRESHOLD:3}
     daily-budget-units: ${AI_DAILY_BUDGET_UNITS:-1}

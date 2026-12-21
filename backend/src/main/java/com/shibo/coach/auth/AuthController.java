@@ -4,6 +4,7 @@ import com.shibo.coach.auth.AuthModels.Credentials;
 import com.shibo.coach.auth.AuthModels.UserResponse;
 import com.shibo.coach.auth.AuthSessionService.AuthenticatedUser;
 import com.shibo.coach.auth.AuthSessionService.CreatedSession;
+import com.shibo.coach.web.BurstLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Duration;
@@ -25,12 +26,14 @@ public class AuthController {
     private final AuthService authService;
     private final AuthSessionService sessionService;
     private final boolean cookieSecure;
+    private final BurstLimiter burst;
 
     public AuthController(AuthService authService, AuthSessionService sessionService,
-            com.shibo.coach.config.AppProperties properties) {
+            com.shibo.coach.config.AppProperties properties, BurstLimiter burst) {
         this.authService = authService;
         this.sessionService = sessionService;
         this.cookieSecure = properties.cookieSecure();
+        this.burst = burst;
     }
 
     @PostMapping("/auth/register")
@@ -44,7 +47,8 @@ public class AuthController {
     }
 
     @PostMapping("/auth/login")
-    public ResponseEntity<UserResponse> login(@Valid @RequestBody Credentials credentials) {
+    public ResponseEntity<UserResponse> login(@Valid @RequestBody Credentials credentials, HttpServletRequest request) {
+        burst.check(BurstLimiter.Route.LOGIN, request.getRemoteAddr());
         AuthService.AuthenticatedLogin login = authService.login(credentials.email(), credentials.password());
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie(login.session(), false).toString())

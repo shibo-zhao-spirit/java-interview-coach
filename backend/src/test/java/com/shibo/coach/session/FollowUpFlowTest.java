@@ -153,7 +153,7 @@ class FollowUpFlowTest {
     @Test
     void disconnectBeforeFirstEventStillRestoresTimelineAndContinues() throws Exception {
         var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id),
-                null, guest.getValue(), "original", "哈希定位", null);
+                null, guest.getValue(), "original", "哈希定位", null, "127.0.0.1");
         JsonNode processing = current();
         assertThat(processing.get("status").asText()).isEqualTo("PROCESSING");
         assertThat(processing.get("interactionStatus").asText()).isEqualTo("ASSESSING");
@@ -340,7 +340,7 @@ class FollowUpFlowTest {
     @Test
     void queuedExpiredProcessingDoesNotCallProviderOrReserveMoney() throws Exception {
         var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id), null,
-                guest.getValue(), "queued", "哈希定位", null);
+                guest.getValue(), "queued", "哈希定位", null, "127.0.0.1");
         db.update("UPDATE session_questions SET processing_started_at=? WHERE id=?",
                 Instant.now().minusSeconds(3600), UUID.fromString(id));
         long before = used();
@@ -369,7 +369,7 @@ class FollowUpFlowTest {
             var requests = java.util.stream.IntStream.range(0, 6).mapToObj(i -> threads.submit(() -> {
                 start.await();
                 return answers.prepare(sessionId, questionId, null, guest.getValue(),
-                        "same-key", "哈希定位", null);
+                        "same-key", "哈希定位", null, "127.0.0.1");
             })).toList();
             start.countDown();
             int winners = 0;

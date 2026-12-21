@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.BurstLimitMapper">
+    <insert id="createBucket">
+        INSERT INTO api_burst_usage(window_start, route, ip_hash, hits)
+        VALUES (#{windowStart}, #{route}, #{ipHash}, 0)
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <update id="increment">
+        UPDATE api_burst_usage SET hits = hits + 1
+        WHERE window_start = #{windowStart} AND route = #{route} AND ip_hash = #{ipHash}
+          AND hits &lt; #{limit}
+    </update>
+
+    <delete id="deleteBefore">
+        DELETE FROM api_burst_usage WHERE window_start &lt; #{windowStart}
+    </delete>
+</mapper>

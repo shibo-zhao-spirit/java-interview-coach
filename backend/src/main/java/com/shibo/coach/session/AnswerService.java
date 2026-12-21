@@ -13,6 +13,7 @@ import com.shibo.coach.mapper.AnswerSubmissionMapper;
 import com.shibo.coach.mapper.QuestionFollowupMapper;
 import com.shibo.coach.mapper.SessionQuestionMapper;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
+import com.shibo.coach.web.BurstLimiter;
 import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.time.Clock;
@@ -39,12 +40,13 @@ public class AnswerService {
     private final AppProperties properties;
     private final ObjectMapper json;
     private final Clock clock;
+    private final BurstLimiter burst;
     private final TransactionTemplate transactions;
 
     public AnswerService(SessionService sessions, SessionQuestionMapper questions,
                          AnswerSubmissionMapper answers, QuestionFollowupMapper followups,
                          BudgetedAi ai, AppProperties properties, ObjectMapper json, Clock clock,
-                         PlatformTransactionManager transactionManager) {
+                         PlatformTransactionManager transactionManager, BurstLimiter burst) {
         this.sessions = sessions;
         this.questions = questions;
         this.answers = answers;
@@ -53,6 +55,7 @@ public class AnswerService {
         this.properties = properties;
         this.json = json;
         this.clock = clock;
+        this.burst = burst;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -67,7 +70,7 @@ public class AnswerService {
     /** 锁只覆盖去重、记录回答和领取处理权。重复请求等首个事务提交后读取同一交互。 */
     @Transactional
     public Prepared prepare(UUID sessionId, UUID questionId, UUID userId, String guestToken,
-                            String key, String text, UUID followupId) {
+                            String key, String text, UUID followupId, String remoteAddress) {
         var session = sessions.loadOwned(sessionId, userId, guestToken);
         SessionQuestion q = questions.lockForAnswer(sessionId, questionId);
         if (q == null) {
@@ -99,6 +102,7 @@ public class AnswerService {
         if ((!initial && !waiting) || (followupId != null && !followupId.equals(q.getActiveInteractionId()))) {
             throw notAnswerable();
         }
+        burst.check(BurstLimiter.Route.ANSWER, remoteAddress);
         AnswerSubmission answer = new AnswerSubmission();
         answer.setId(UUID.randomUUID());
         answer.setSessionQuestionId(q.getId());
