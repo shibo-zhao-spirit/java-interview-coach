@@ -3,11 +3,15 @@ package com.shibo.coach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
@@ -15,6 +19,16 @@ class ReviewFixesTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Test
+    void postgresV3OnlyAddsStoredToBothGeneratedColumns() throws IOException {
+        String h2 = new ClassPathResource("db/vendor/h2/V3__review_fixes.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        String postgres = new ClassPathResource("db/vendor/postgresql/V3__review_fixes.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(2, postgres.lines().filter(line -> line.endsWith("END) STORED;")).count());
+        assertEquals(h2.lines().toList(), postgres.replace("END) STORED;", "END);").lines().toList());
+    }
 
     @Test
     void sessionIdentityMustBeMutuallyExclusive() {

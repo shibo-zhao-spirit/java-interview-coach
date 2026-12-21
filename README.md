@@ -73,9 +73,11 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 ## 验证
 
+V3 按数据库方言分目录加载。更新后首次本地构建请用 `mvn clean test`，清除旧路径中的 V3 副本。虚拟机验收见 [PostgreSQL 16 迁移验证](docs/POSTGRESQL-16-MIGRATION.md)。
+
 ```powershell
 cd D:\Project\java-interview-coach\backend
-D:\develop\apache-maven-3.9.4\bin\mvn.cmd test
+D:\develop\apache-maven-3.9.4\bin\mvn.cmd clean test
 cd ..\frontend
 npm install
 npm run build
