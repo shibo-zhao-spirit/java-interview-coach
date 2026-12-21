@@ -1,6 +1,49 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.shibo.coach.mapper.MistakeBookMapper">
+    <resultMap id="mistakeView" type="com.shibo.coach.mistake.MistakeBookView">
+        <constructor>
+            <idArg column="id" javaType="java.util.UUID" typeHandler="com.shibo.coach.config.UuidTypeHandler"/>
+            <arg column="question_id" javaType="java.util.UUID" typeHandler="com.shibo.coach.config.UuidTypeHandler"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="category" javaType="java.lang.String"/>
+            <arg column="latest_score" javaType="java.lang.Double"/>
+            <arg column="best_score" javaType="java.lang.Double"/>
+            <arg column="max_score" javaType="java.lang.Double"/>
+            <arg column="latest_session_id" javaType="java.util.UUID" typeHandler="com.shibo.coach.config.UuidTypeHandler"/>
+            <arg column="report_available" javaType="_boolean"/>
+            <arg column="added_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findPage" resultMap="mistakeView">
+        SELECT m.id, m.question_id, q.title, q.category, m.latest_score, m.best_score,
+               sq.max_score, s.id AS latest_session_id,
+               CASE WHEN s.status = 'SETTLED' THEN TRUE ELSE FALSE END AS report_available,
+               m.added_at, m.updated_at
+        FROM mistake_book_items m
+        JOIN questions q ON q.id = m.question_id
+        LEFT JOIN practice_sessions s ON s.id = m.latest_session_id AND s.user_id = m.user_id
+        LEFT JOIN session_questions sq
+          ON sq.session_id = s.id AND sq.question_id = m.question_id AND sq.status = 'SCORED'
+        WHERE m.user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND (q.visibility = 'public' OR (q.visibility = 'private' AND q.owner_user_id = m.user_id))
+        <if test="beforeTime != null">
+          AND (m.updated_at &lt; #{beforeTime}
+               OR (m.updated_at = #{beforeTime} AND
+                   m.id &lt; #{beforeId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}))
+        </if>
+        ORDER BY m.updated_at DESC, m.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <delete id="remove">
+        DELETE FROM mistake_book_items
+        WHERE user_id = #{userId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+          AND question_id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </delete>
+
     <insert id="insertIfAbsent">
         INSERT INTO mistake_book_items (id, user_id, question_id, best_score, latest_score, latest_session_id,
                                         added_at, updated_at)

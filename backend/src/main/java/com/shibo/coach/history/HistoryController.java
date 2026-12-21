@@ -2,6 +2,7 @@ package com.shibo.coach.history;
 
 import com.shibo.coach.auth.ApiException;
 import com.shibo.coach.auth.AuthSessionService;
+import com.shibo.coach.web.KeysetPage;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,7 +23,7 @@ public class HistoryController {
     }
 
     @GetMapping
-    public HistoryModels.Page list(
+    public KeysetPage<HistoryModels.Item> list(
             @CookieValue(name = AuthSessionService.COOKIE_NAME, required = false) String token,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "10") String limit) {

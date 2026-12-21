@@ -2,6 +2,8 @@ package com.shibo.coach.mistake;
 
 import com.shibo.coach.entity.MistakeBookItem;
 import com.shibo.coach.mapper.MistakeBookMapper;
+import com.shibo.coach.web.KeysetPage;
+import com.shibo.coach.web.KeysetPage.Cursor;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.UUID;
@@ -19,6 +21,17 @@ public class MistakeBookService {
     public MistakeBookService(MistakeBookMapper mistakes, Clock clock) {
         this.mistakes = mistakes;
         this.clock = clock;
+    }
+
+    public KeysetPage<MistakeBookView> list(UUID userId, String cursor, String limitParam) {
+        int limit = KeysetPage.parseLimit(limitParam);
+        Cursor boundary = Cursor.decode(cursor);
+        var rows = mistakes.findPage(userId, boundary.time(), boundary.id(), limit + 1);
+        return KeysetPage.from(rows, limit, last -> new Cursor(last.updatedAt(), last.id()));
+    }
+
+    public void remove(UUID userId, UUID questionId) {
+        mistakes.remove(userId, questionId);
     }
 
     /** 只随胜出的最终评分事务写入，访客没有错题本。 */

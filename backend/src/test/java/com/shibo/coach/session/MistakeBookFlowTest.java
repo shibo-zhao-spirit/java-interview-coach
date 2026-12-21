@@ -1,5 +1,6 @@
 package com.shibo.coach.session;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.ai.AiClient;
 import com.shibo.coach.ai.AiException;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -91,8 +94,18 @@ class MistakeBookFlowTest {
         assertThat(third.best()).isEqualTo(80);
         assertThat(third.session()).isEqualTo(improved.session());
 
-        // 步骤 8.1 只用数据库夹具模拟移除，不新增删除接口。
-        db.update("DELETE FROM mistake_book_items WHERE id=?", first.id());
+        String report = "/api/v1/sessions/" + third.session() + "/report";
+        var reportBefore = mvc.perform(get(report).cookie(user.cookie())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(mistakes(user, "").at("/items/0/reportAvailable").asBoolean()).isTrue();
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(delete("/api/v1/mistakes/" + question).cookie(user.cookie()))
+                    .andExpect(status().isNoContent());
+        }
+        assertMistakeIds(mistakes(user, ""));
+        var reportAfter = mvc.perform(get(report).cookie(user.cookie())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(reportAfter).isEqualTo(reportBefore);
         score(user, question, 3, 3);
         assertThat(item(user, question)).isEmpty();
         var reentry = score(user, question, 1, 2);
@@ -212,6 +225,128 @@ class MistakeBookFlowTest {
         }
     }
 
+
+    @Test
+    void listUsesUpdatedAtAndInternalIdAsStableCursor() throws Exception {
+        User user = register();
+        UUID first = seed();
+        UUID second = seed();
+        UUID third = seed();
+        UUID latest = seed();
+        for (UUID question : List.of(first, second, third, latest)) {
+            score(user, question, 2, 3);
+        }
+        Instant same = Instant.parse("2026-12-20T10:20:30.123456Z");
+        order(user, first, "ffffffff-ffff-4fff-8fff-ffffffffffff", same);
+        order(user, second, "80000000-0000-4000-8000-000000000000", same);
+        order(user, third, "00000000-0000-4000-8000-000000000001", same);
+        order(user, latest, "00000000-0000-4000-8000-000000000002", same.plusNanos(1000));
+
+        var page = mistakes(user, "?limit=2");
+        assertThat(page.get("hasMore").asBoolean()).isTrue();
+        assertMistakeIds(page, latest, first);
+        assertThat(page.at("/items/1/updatedAt").asText()).isEqualTo(same.toString());
+        assertThat(page.at("/items/0").has("id")).isFalse();
+        var end = mistakes(user, "?limit=2&cursor=" + page.get("nextCursor").asText());
+        assertMistakeIds(end, second, third);
+        assertThat(end.get("hasMore").asBoolean()).isFalse();
+        assertThat(end.get("nextCursor").isNull()).isTrue();
+        assertMistakeIds(mistakes(user, "?cursor="), latest, first, second, third);
+        mvc.perform(get("/api/v1/mistakes").cookie(user.cookie()).param("limit", "51"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/mistakes").cookie(user.cookie()).param("cursor", "not!cursor"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void reportAvailabilityAndMaxScoreComeFromOwnedSessionAndStoredScore() throws Exception {
+        var user = register();
+        UUID question = seed();
+        var settled = score(user, question, 2, 3);
+        var open = open(user, question);
+        when(ai.evaluate(any(), any())).thenReturn(result(4, 4, null));
+        assertThat(submit(open, "update-existing", null)).contains("event: score");
+
+        var row = mistakes(user, "").at("/items/0");
+        assertThat(row.get("latestSessionId").asText()).isEqualTo(open.session().toString());
+        assertThat(row.get("reportAvailable").asBoolean()).isFalse();
+        assertThat(row.get("latestScore").asDouble()).isEqualTo(80);
+        assertThat(row.get("bestScore").asDouble()).isEqualTo(80);
+        assertThat(row.get("maxScore").asDouble()).isEqualTo(100);
+        mvc.perform(get(open.route() + "/report").cookie(user.cookie())).andExpect(status().isConflict());
+
+        mvc.perform(post(open.route() + "/abandon").cookie(user.cookie())).andExpect(status().isOk());
+        assertThat(mistakes(user, "").at("/items/0/reportAvailable").asBoolean()).isFalse();
+
+        db.update("UPDATE question_criteria SET weight=1 WHERE question_id=?", question);
+        assertThat(mistakes(user, "").at("/items/0/maxScore").asDouble()).isEqualTo(100);
+
+        String report = "/api/v1/sessions/" + settled.session() + "/report";
+        mvc.perform(get(report).cookie(user.cookie())).andExpect(status().isOk());
+        var other = register();
+        UUID otherQuestion = seed();
+        var foreign = score(other, otherQuestion, 2, 3);
+        db.update("UPDATE mistake_book_items SET latest_session_id=? WHERE user_id=? AND question_id=?",
+                foreign.session(), user.id(), question);
+        assertMissingReport(mistakes(user, "").at("/items/0"));
+        db.update("UPDATE mistake_book_items SET latest_session_id=NULL WHERE user_id=? AND question_id=?",
+                user.id(), question);
+        assertMissingReport(mistakes(user, "").at("/items/0"));
+    }
+
+    @Test
+    void listsAndDeletesAreOwnerScopedAndDoNotExposePrivateQuestions() throws Exception {
+        var first = register();
+        var second = register();
+        UUID shared = seed();
+        score(first, shared, 2, 3);
+        score(second, shared, 1, 2);
+
+        UUID privateQuestion = seed();
+        db.update("UPDATE questions SET visibility='private',owner_user_id=?,title='private-fixture' WHERE id=?",
+                first.id(), privateQuestion);
+        score(first, privateQuestion, 2, 3);
+        db.update("INSERT INTO mistake_book_items (id, user_id, question_id) VALUES (?, ?, ?)",
+                UUID.randomUUID(), second.id(), privateQuestion);
+        var firstPage = mistakes(first, "");
+        assertThat(firstPage.get("items")).hasSize(2);
+        assertThat(firstPage.toString()).contains("private-fixture");
+        var secondPage = mistakes(second, "");
+        assertMistakeIds(secondPage, shared);
+        assertThat(secondPage.toString()).doesNotContain("private-fixture", privateQuestion.toString());
+        assertThat(secondPage.at("/items/0/latestScore").asDouble()).isEqualTo(39);
+
+        mvc.perform(get("/api/v1/mistakes")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/mistakes/" + shared)).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/mistakes/" + privateQuestion).cookie(second.cookie()))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/mistakes/" + shared).cookie(first.cookie()))
+                .andExpect(status().isNoContent());
+        assertMistakeIds(mistakes(first, ""), privateQuestion);
+        assertMistakeIds(mistakes(second, ""), shared);
+    }
+
+    private void order(User user, UUID question, String id, Instant updatedAt) {
+        db.update("UPDATE mistake_book_items SET id=?,updated_at=? WHERE user_id=? AND question_id=?",
+                UUID.fromString(id), Timestamp.from(updatedAt), user.id(), question);
+    }
+
+    private JsonNode mistakes(User user, String query) throws Exception {
+        return json.readTree(mvc.perform(get("/api/v1/mistakes" + query).cookie(user.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+    }
+
+    private void assertMistakeIds(JsonNode page, UUID... expected) {
+        var actual = StreamSupport.stream(page.get("items").spliterator(), false)
+                .map(row -> UUID.fromString(row.get("questionId").asText())).toList();
+        assertThat(actual).containsExactly(expected);
+    }
+
+    private void assertMissingReport(JsonNode row) {
+        assertThat(row.get("latestSessionId").isNull()).isTrue();
+        assertThat(row.get("maxScore").isNull()).isTrue();
+        assertThat(row.get("reportAvailable").asBoolean()).isFalse();
+    }
     private ScoreRun score(User user, UUID question, int light, int heavy) throws Exception {
         var round = open(user, question);
         when(ai.evaluate(any(), any())).thenReturn(result(light, heavy, null));
