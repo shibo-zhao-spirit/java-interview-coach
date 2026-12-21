@@ -4,7 +4,7 @@
 
 `practice_sessions.active_user_id` 和 `active_guest_token_hash` 是生成列。[PostgreSQL 16 要求在生成表达式后写 STORED](https://www.postgresql.org/docs/16/ddl-generated-columns.html)，H2 2.3.232 的 PostgreSQL 兼容模式不接受该关键字。旧脚本在第一条生成列语句末尾就会报 `syntax error at end of input`，新增后续版本无法让空库越过 V3。
 
-应用和测试均通过 [Spring Boot 的 {vendor} 占位符](https://docs.spring.io/spring-boot/3.4/how-to/data-initialization.html) 配置两个扫描位置。
+应用配置显式扫描公共目录与 PostgreSQL 的方言目录；H2 测试配置显式扫描公共目录与 H2 的方言目录。V3 不能同时出现在公共目录和方言目录。
 
 | 路径 | 内容 |
 |---|---|

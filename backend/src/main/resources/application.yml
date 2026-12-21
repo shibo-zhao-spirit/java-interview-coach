@@ -13,7 +13,7 @@ spring:
     password: ${DB_PASSWORD:change-me}
   flyway:
     enabled: true
-    locations: "classpath:db/migration,classpath:db/vendor/{vendor}"
+    locations: "classpath:db/migration,classpath:db/vendor/postgresql"
   mybatis-plus:
     mapper-locations: classpath:/mapper/*.xml
     type-aliases-package: com.shibo.coach.entity
