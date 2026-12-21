@@ -25,8 +25,11 @@ import com.shibo.coach.session.SessionModels.CurrentQuestion;
 import com.shibo.coach.session.SessionModels.FollowupView;
 import com.shibo.coach.session.SessionModels.OriginalQuestion;
 import com.shibo.coach.session.SessionModels.QuestionProgress;
+import com.shibo.coach.session.SessionModels.ReportQuestion;
+import com.shibo.coach.session.SessionModels.ReportView;
 import com.shibo.coach.session.SessionModels.ResultView;
 import com.shibo.coach.session.SessionModels.SessionView;
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +48,7 @@ import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -204,9 +208,27 @@ public class SessionService {
         return detail(session, userId, guestToken, ip);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SessionView detail(UUID sessionId, UUID userId, String guestToken, String ip) {
         return detail(loadOwned(sessionId, userId, guestToken), userId, guestToken, ip);
+    }
+
+    @Transactional(readOnly = true)
+    public ReportView report(UUID sessionId, UUID userId, String guestToken) {
+        PracticeSession session = loadOwned(sessionId, userId, guestToken);
+        if (!"SETTLED".equals(session.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_SETTLED", "本轮尚未结算");
+        }
+        var rows = sessionQuestionMapper.findBySessionIdOrderBySortOrder(sessionId);
+        double scoredMax = rows.stream().filter(q -> "SCORED".equals(q.getStatus()))
+                .mapToDouble(SessionQuestion::getMaxScore).sum();
+        var questions = rows.stream().map(q -> {
+            JsonNode snapshot = readSnapshot(q);
+            return new ReportQuestion(q.getId(), q.getSortOrder(), original(q, snapshot),
+                    q.getFollowUpCount(), result(q, snapshot));
+        }).toList();
+        return new ReportView(sessionId, session.getScoreStatus(), session.getTotalScore(),
+                session.getMaxScore(), scoredMax, questions);
     }
 
     @Transactional
@@ -253,14 +275,15 @@ public class SessionService {
         if (index + 1 < questions.size()) {
             sessionMapper.advanceCurrentIndex(sessionId, index, index + 1);
         } else {
-            double total = questions.stream()
-                    .mapToDouble(q -> q.getTotalScore() == null ? 0 : q.getTotalScore()).sum();
+            double total = questions.stream().map(SessionQuestion::getTotalScore)
+                    .filter(Objects::nonNull).map(BigDecimal::valueOf)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add).doubleValue();
             double max = questions.stream().mapToDouble(SessionQuestion::getMaxScore).sum();
             long scored = questions.stream().filter(q -> "SCORED".equals(q.getStatus())).count();
             long degraded = questions.stream().filter(q -> "DEGRADED".equals(q.getStatus())).count();
             String scoreStatus = scored > 0 && degraded > 0 ? "PARTIAL"
                     : degraded > 0 ? "DEGRADED" : "SCORED";
-            sessionMapper.settle(sessionId, total, max, scoreStatus, Instant.now());
+            sessionMapper.settle(sessionId, scored == 0 ? null : total, max, scoreStatus, Instant.now());
         }
         return detail(loadOwned(sessionId, userId, guestToken), userId, guestToken, ip);
     }
@@ -360,21 +383,18 @@ public class SessionService {
                     .map(this::toAnswerView).toList();
             List<FollowupView> followups = followupMapper.findBySessionQuestionId(question.getId()).stream()
                     .map(this::toFollowupView).toList();
-            ResultView result = null;
-            if (Set.of("SCORED", "DEGRADED").contains(question.getStatus())) {
-                result = new ResultView(question.getScoreStatus(), question.getTotalScore(),
-                        question.getMaxScore(), readJson(question.getScoreJson()),
-                        text(snapshot, "referenceAnswer"), text(snapshot, "oralSummary"));
+            String phase = question.getStatus();
+            if ("PROCESSING".equals(phase) && !answers.isEmpty()) {
+                AnswerView last = answers.getLast();
+                activeInteractionId = last.followupId() == null ? last.id() : last.followupId();
+                phase = question.getProcessingPhase();
             }
             current = new CurrentQuestion(question.getId(), question.getQuestionId(),
                     question.getSortOrder(), question.getStatus(), question.getFollowUpCount(),
                     question.getAnswerVersion(), question.getTotalScore(), question.getMaxScore(),
                     currentProgress.supplemented(), currentProgress.category(),
-                    currentProgress.title(), activeInteractionId, question.getStatus(),
-                    new OriginalQuestion(question.getQuestionId(), text(snapshot, "code"),
-                            text(snapshot, "category"), text(snapshot, "title"),
-                            text(snapshot, "prompt"), snapshot.path("maxScore").asInt()),
-                    answers, followups, result);
+                    currentProgress.title(), activeInteractionId, phase, original(question, snapshot),
+                    answers, followups, result(question, snapshot));
         }
         return new SessionView(session.getId(), session.getStatus(), session.getCategory(),
                 supplementedCount > 0, supplementedCount, session.getQuestionCount(),
@@ -382,7 +402,20 @@ public class SessionService {
                 activeInteractionId, progress, current);
     }
 
-    private PracticeSession loadOwned(UUID sessionId, UUID userId, String guestToken) {
+    private OriginalQuestion original(SessionQuestion q, JsonNode snapshot) {
+        return new OriginalQuestion(q.getQuestionId(), text(snapshot, "code"), text(snapshot, "category"),
+                text(snapshot, "title"), text(snapshot, "prompt"), snapshot.path("maxScore").asInt());
+    }
+
+    private ResultView result(SessionQuestion q, JsonNode snapshot) {
+        if (!Set.of("SCORED", "DEGRADED").contains(q.getStatus())) {
+            return null;
+        }
+        return new ResultView(q.getScoreStatus(), q.getTotalScore(), q.getMaxScore(), readJson(q.getScoreJson()),
+                text(snapshot, "referenceAnswer"), text(snapshot, "oralSummary"), q.isMock(), q.getDegradedCode());
+    }
+
+    PracticeSession loadOwned(UUID sessionId, UUID userId, String guestToken) {
         PracticeSession session = sessionMapper.findById(sessionId).orElse(null);
         boolean owned = session != null && (userId != null
                 ? userId.equals(session.getUserId())

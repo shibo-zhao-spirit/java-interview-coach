@@ -21,7 +21,7 @@ public interface PracticeSessionMapper {
                             @Param("expectedIndex") int expectedIndex,
                             @Param("newIndex") int newIndex);
     int settle(@Param("id") UUID id,
-               @Param("totalScore") double totalScore,
+               @Param("totalScore") Double totalScore,
                @Param("maxScore") double maxScore,
                @Param("scoreStatus") String scoreStatus,
                @Param("settledAt") Instant settledAt);

@@ -36,7 +36,16 @@ public final class SessionModels {
 
     /** 当前题已评分/降级后才出现；降级时 score 为 null，附参考答案与口述版。 */
     public record ResultView(String scoreStatus, Double totalScore, double maxScore,
-                             JsonNode score, String referenceAnswer, String oralSummary) {
+                             JsonNode score, String referenceAnswer, String oralSummary,
+                             boolean mock, String degradedCode) {
+    }
+
+    public record ReportQuestion(UUID id, int sortOrder, OriginalQuestion originalQuestion,
+                                 int followUpCount, ResultView result) {
+    }
+
+    public record ReportView(UUID sessionId, String scoreStatus, Double totalScore,
+                             double maxScore, double scoredMaxScore, List<ReportQuestion> questions) {
     }
 
     public record CurrentQuestion(UUID id, UUID questionId, int sortOrder, String status,

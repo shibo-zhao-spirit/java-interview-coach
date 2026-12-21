@@ -28,7 +28,8 @@ public class QuestionSnapshotService {
         this.criteriaMapper = criteriaMapper;
     }
 
-    public record CriterionSnapshot(String code, String description, int weight, String ambiguityHint) {
+    public record CriterionSnapshot(String code, String description, int weight, String ambiguityHint,
+                                    String followupPrompt) {
     }
 
     public record QuestionSnapshot(UUID questionId, String code, String category, String title,
@@ -44,7 +45,7 @@ public class QuestionSnapshotService {
         List<CriterionSnapshot> criteria = criteriaMapper
                 .findByQuestionIdOrderBySortOrder(questionId).stream()
                 .map(c -> new CriterionSnapshot(c.getCode(), c.getDescription(),
-                        c.getWeight(), c.getAmbiguityHint()))
+                        c.getWeight(), c.getAmbiguityHint(), c.getFollowupPrompt()))
                 .toList();
         int maxScore = criteria.stream().mapToInt(CriterionSnapshot::weight).sum();
         return new QuestionSnapshot(question.getId(), question.getCode(), question.getCategory(),

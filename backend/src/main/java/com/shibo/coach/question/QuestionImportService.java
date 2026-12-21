@@ -37,7 +37,8 @@ public class QuestionImportService {
     private static final Set<String> QUESTION_FIELDS = Set.of(
             "code", "category", "title", "prompt", "referenceAnswer", "oralSummary",
             "visibility", "ownerEmail", "active", "criteria");
-    private static final Set<String> CRITERION_FIELDS = Set.of("code", "description", "weight", "ambiguityHint");
+    private static final Set<String> CRITERION_FIELDS = Set.of(
+            "code", "description", "weight", "ambiguityHint", "followupPrompt");
 
     private final QuestionMapper questionMapper;
     private final QuestionCriteriaMapper criteriaMapper;
@@ -61,7 +62,8 @@ public class QuestionImportService {
         }
     }
 
-    private record Criterion(String code, String description, int weight, String ambiguityHint) {
+    private record Criterion(String code, String description, int weight, String ambiguityHint,
+                             String followupPrompt) {
     }
 
     private record ParsedQuestion(String code, String category, String title, String prompt,
@@ -105,8 +107,10 @@ public class QuestionImportService {
     private void insertCriteria(UUID questionId, List<Criterion> criteria) {
         for (int i = 0; i < criteria.size(); i++) {
             Criterion c = criteria.get(i);
-            criteriaMapper.insert(new QuestionCriteria(UUID.randomUUID(), questionId, c.code(),
-                    c.description(), c.weight(), c.ambiguityHint(), i));
+            QuestionCriteria row = new QuestionCriteria(UUID.randomUUID(), questionId, c.code(),
+                    c.description(), c.weight(), c.ambiguityHint(), i);
+            row.setFollowupPrompt(c.followupPrompt());
+            criteriaMapper.insert(row);
         }
     }
 
@@ -199,7 +203,8 @@ public class QuestionImportService {
                     || w.intValue() <= 0 || w.intValue() > 100) {
                 throw new QuestionImportException(code + "/" + cCode + ": weight 必须是 1-100 的正整数");
             }
-            criteria.add(new Criterion(cCode, description, w.intValue(), hint));
+            String promptForPoint = c.has("followupPrompt") ? text(c, "followupPrompt", 300, code) : null;
+            criteria.add(new Criterion(cCode, description, w.intValue(), hint, promptForPoint));
         }
         String hash = contentHash(code, category, title, prompt, referenceAnswer, oralSummary,
                 visibility, ownerUserId, active, criteria);
@@ -246,6 +251,7 @@ public class QuestionImportService {
             appendField(sb, c.description());
             appendField(sb, Integer.toString(c.weight()));
             appendField(sb, c.ambiguityHint());
+            appendField(sb, c.followupPrompt() == null ? "" : c.followupPrompt());
         }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")

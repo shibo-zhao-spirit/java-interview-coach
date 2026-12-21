@@ -1,63 +1,76 @@
-# SSE 事件协议
+# 答题事件、断线恢复与本轮报告
 
-服务端通过 `text/event-stream` 推送事件。每个事件的 `id` 为 `<interactionId>:<seq>`，其中 `seq` 是该次交互内递增的序号。`data` 是 JSON，公共字段为 `type`、`sessionId`、`sessionQuestionId`、`interactionId` 和 `mock`。
+所有路径带 `/api/v1` 前缀。登录用户使用会话 Cookie，游客使用 `guest_token`。无权查看其他人的轮次或报告时返回 404。
 
-客户端使用 `fetch` 读取响应流并解析 SSE 行。收到 `done` 或 `error` 后关闭读取流。连接断开时，先调用 `GET /sessions/{id}` 获取当前会话状态；只有会话仍为 `PROCESSING` 时才重连。
+## 提交与重放
 
-## 事件示例
+`POST /sessions/{id}/questions/{questionId}/answers` 返回 `text/event-stream`。推荐用当前题的 `currentQuestion.id`。请求带 `Content-Type: application/json` 和 `Idempotency-Key`。初答只需 `answerText`（去除首尾空白后 1 至 2000 字符）。追答从等待中的 `activeInteractionId` 取得 `followupId`。
 
-### status
+```json
+{"answerText":"冲突时可以用链表保存同一个桶里的多个节点。","followupId":"94b05665-1ab4-4607-8b29-c053be886551"}
+```
+
+同一题内同键永远回放原交互。换键重发同一追问的同一答案也会回放。旧客户端未提供追问 ID 时，若同题中已有相同正文，按最近一次匹配的提交回放。因此两次追问都回答“不知道”时要带各自的 ID。过期 ID 携带新回答返回 409。
+
+初答的交互 ID 是回答 ID，追答的交互 ID 是所答的追问 ID。重试历史交互时仍可得到当时的追问。若原请求仍在处理，返回 `status` 和 `done(PROCESSING)`，客户端读取恢复接口等待结果。重放不会再次调用模型或计费。
+
+## 事件与状态
+
+每个事件的 `id` 为 `<interactionId>:<seq>`。序号只在本次响应内递增。以下 ID 已缩写。
 
 ```text
-id: 7b8f:1
+id: a1:1
 event: status
-data: {"type":"status","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"status":"PROCESSING"}
-```
+data: {"type":"status","sessionId":"s","sessionQuestionId":"q","interactionId":"a1","mock":true,"status":"PROCESSING","interactionStatus":"ASSESSING"}
 
-### token
-
-```text
-id: 7b8f:2
+id: a1:2
 event: token
-data: {"type":"token","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":true,"text":"正在评分"}
-```
+data: {"type":"token","sessionId":"s","sessionQuestionId":"q","interactionId":"a1","mock":true,"text":"正在核对回答…"}
 
-### followup
+id: a1:3
+event: status
+data: {"type":"status","sessionId":"s","sessionQuestionId":"q","interactionId":"a1","mock":true,"status":"PROCESSING","interactionStatus":"GENERATING_FOLLOW_UP"}
 
-```text
-id: 7b8f:3
+id: a1:4
 event: followup
-data: {"type":"followup","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"followupId":"followup-1","sequenceNo":1,"prompt":"请补充说明复杂度。","maxFollowUps":2,"targetCriteria":["complexity"]}
-```
+data: {"type":"followup","sessionId":"s","sessionQuestionId":"q","interactionId":"a1","mock":true,"followupId":"f1","sequenceNo":1,"prompt":"冲突时如何存放多个节点？","maxFollowUps":2,"targetCriteria":["collision"]}
 
-### score
-
-```text
-id: 7b8f:4
-event: score
-data: {"type":"score","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"scoreStatus":"COMPLETED","totalScore":7.5,"maxScore":10,"criteria":[{"code":"correctness","score":4,"evidence":"解释了关键步骤","missing":false}],"referenceAnswer":"参考答案","oralSummary":"表达清晰"}
-```
-
-### degraded
-
-```text
-id: 7b8f:5
-event: degraded
-data: {"type":"degraded","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"code":"AI_UNAVAILABLE","message":"评分服务暂不可用","referenceAnswer":"参考答案","oralSummary":"回答有条理"}
-```
-
-### error
-
-```text
-id: 7b8f:6
-event: error
-data: {"type":"error","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"code":"AI_ERROR","message":"评分失败","retryable":true}
-```
-
-### done
-
-```text
-id: 7b8f:7
+id: a1:5
 event: done
-data: {"type":"done","sessionId":"session-1","sessionQuestionId":"question-1","interactionId":"7b8f","mock":false,"status":"COMPLETED"}
+data: {"type":"done","sessionId":"s","sessionQuestionId":"q","interactionId":"a1","mock":true,"status":"FOLLOW_UP"}
 ```
+
+| currentQuestion.status | interactionStatus | 页面行为 |
+|---|---|---|
+| ANSWERING | ANSWERING | 输入初答 |
+| PROCESSING | ASSESSING | 核对要点，禁用提交 |
+| PROCESSING | GENERATING_FOLLOW_UP | 已确认有缺失或含糊，正在生成一条追问 |
+| FOLLOW_UP | FOLLOW_UP | 显示原题、全部回答、历次追问，可补充 |
+| PROCESSING | SCORING | 正在评分，禁用提交 |
+| SCORED | SCORED | 展示得分、漏点和参考答案 |
+| DEGRADED | DEGRADED | 展示未评分提示和参考答案 |
+
+第二次追答直接进入 `SCORING`。每次回答只提交一次合并评估，模型返回的总分、自由文本和未验证的逐项分数不转发到客户端。可选的 `token` 只用于展示进度。成功评分后发送 `score`，再发送 `done(SCORED)`。
+
+```text
+id: f1:3
+event: score
+data: {"type":"score","sessionId":"s","sessionQuestionId":"q","interactionId":"f1","mock":false,"scoreStatus":"SCORED","totalScore":4.6,"maxScore":5,"criteria":[{"code":"bucket","description":"桶定位","weight":3,"score":5,"evidence":"哈希定位","missing":false,"supplemented":false,"supplementedAt":null},{"code":"collision","description":"冲突处理","weight":2,"score":4,"evidence":"用链表","missing":false,"supplemented":true,"supplementedAt":1}],"referenceAnswer":"参考答案","oralSummary":"口述示例"}
+```
+
+要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0，含糊可得 1 至 2 的部分分，3 至 5 表示明确覆盖。证据必须能在回答中找到。未覆盖或仍含糊的要点记 `missing=true`。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。只有题目已结算时才返回这些信息。
+
+无法有效评分时发送 `degraded`，再发送 `done(DEGRADED)`。原因包括 `AI_UNAVAILABLE`、`AI_BUDGET_EXCEEDED`、`AI_TIMEOUT` 和 `PROCESSING_ERROR`。
+
+```text
+id: f1:2
+event: degraded
+data: {"type":"degraded","sessionId":"s","sessionQuestionId":"q","interactionId":"f1","mock":false,"code":"AI_BUDGET_EXCEEDED","message":"本题未评分，请查看参考答案","referenceAnswer":"参考答案","oralSummary":"口述示例"}
+```
+
+## 恢复与结算
+
+- 启动时从 `GET /config` 取得 `activeSessionId`。SSE 结束、断线或收到错误后调用 `GET /sessions/{id}`。仅当当前题为 `PROCESSING` 时继续轮询，不重新提交回答。超时任务会将滞留的处理降级。
+- `currentQuestion.originalQuestion` 始终提供原题。按 `sequenceNo` 排列 `answers` 和 `followups`，0 为初答，1、2 为对应的追问及追答。结算后 `result.score` 与事件 `criteria` 使用相同的要点结构，未评分时 `score`、`totalScore` 均为 null。
+- 题目结算后调用 `POST /sessions/{id}/questions/{questionId}/next`。最后一题调用后轮次为 `SETTLED`，随后用 `GET /sessions/{id}/report` 获取报告，提前访问返回 409。
+- 报告含 `scoreStatus`、`totalScore`、`maxScore`、`scoredMaxScore` 和 `questions[]`。每题含 `originalQuestion`、`followUpCount` 和 `result`。部分未评分时状态为 `PARTIAL`，展示已评分题得分之和与 `scoredMaxScore`。全部未评分时状态为 `DEGRADED`，总分为 null。

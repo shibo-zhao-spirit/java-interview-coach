@@ -1,6 +1,7 @@
 package com.shibo.coach.mapper;
 
 import com.shibo.coach.entity.SessionQuestion;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.ibatis.annotations.Mapper;
@@ -13,14 +14,28 @@ public interface SessionQuestionMapper {
 
     List<SessionQuestion> findBySessionIdOrderBySortOrder(@Param("sessionId") UUID sessionId);
 
+    SessionQuestion lockForAnswer(@Param("sessionId") UUID sessionId,
+                                  @Param("questionId") UUID questionId);
+
     int markProcessing(@Param("id") UUID id,
                        @Param("expectedVersion") int expectedVersion,
-                       @Param("processingStartedAt") java.time.Instant processingStartedAt);
+                       @Param("phase") String phase,
+                       @Param("mock") boolean mock,
+                       @Param("processingStartedAt") Instant processingStartedAt);
+
+    int finishAssessment(@Param("id") UUID id, @Param("answerVersion") int answerVersion,
+                         @Param("phase") String phase);
+
+    int awaitFollowup(@Param("id") UUID id, @Param("answerVersion") int answerVersion,
+                      @Param("followupId") UUID followupId, @Param("assessmentJson") String assessmentJson);
 
     int settleScored(@Param("id") UUID id,
                      @Param("answerVersion") int answerVersion,
                      @Param("totalScore") double totalScore,
                      @Param("scoreJson") String scoreJson);
 
-    int settleDegraded(@Param("id") UUID id, @Param("answerVersion") int answerVersion);
+    int settleDegraded(@Param("id") UUID id, @Param("answerVersion") int answerVersion,
+                       @Param("code") String code);
+
+    int expireProcessing(@Param("before") Instant before);
 }

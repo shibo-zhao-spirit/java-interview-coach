@@ -11,6 +11,10 @@
         <result property="followUpCount" column="follow_up_count"/>
         <result property="answerVersion" column="answer_version"/>
         <result property="processingStartedAt" column="processing_started_at"/>
+        <result property="processingPhase" column="processing_phase"/>
+        <result property="assessmentJson" column="assessment_json"/>
+        <result property="mock" column="mock"/>
+        <result property="degradedCode" column="degraded_code"/>
         <result property="scoreStatus" column="score_status"/>
         <result property="scoreJson" column="score_json"/>
         <result property="totalScore" column="total_score"/>
@@ -35,18 +39,33 @@
              #{createdAt})
     </insert>
 
-    <select id="findBySessionIdOrderBySortOrder" resultMap="sessionQuestionResultMap">
+    <sql id="columns">
         SELECT id, session_id, question_id, sort_order, question_snapshot, status,
                follow_up_count, answer_version, processing_started_at, score_status,
+               processing_phase, assessment_json, mock, degraded_code,
                score_json, total_score, max_score, active_interaction_id, created_at
         FROM session_questions
+    </sql>
+
+    <select id="findBySessionIdOrderBySortOrder" resultMap="sessionQuestionResultMap">
+        <include refid="columns"/>
         WHERE session_id = #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
         ORDER BY sort_order
+    </select>
+
+    <select id="lockForAnswer" resultMap="sessionQuestionResultMap">
+        <include refid="columns"/>
+        WHERE session_id = #{sessionId,typeHandler=com.shibo.coach.config.UuidTypeHandler}
+          AND (id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler}
+               OR question_id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler})
+        FOR UPDATE
     </select>
 
     <update id="markProcessing">
         UPDATE session_questions
         SET status = 'PROCESSING',
+            processing_phase = #{phase}, mock = #{mock},
+            active_interaction_id = NULL,
             processing_started_at = #{processingStartedAt},
             answer_version = answer_version + 1
         WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
@@ -54,25 +73,53 @@
           AND answer_version = #{expectedVersion}
     </update>
 
+    <sql id="ownsProcessing">
+        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler}
+          AND status = 'PROCESSING' AND answer_version = #{answerVersion}
+    </sql>
+
+    <update id="awaitFollowup">
+        UPDATE session_questions
+        SET status = 'FOLLOW_UP', processing_phase = NULL, processing_started_at = NULL,
+            active_interaction_id = #{followupId,typeHandler=com.shibo.coach.config.UuidTypeHandler},
+            follow_up_count = follow_up_count + 1, assessment_json = #{assessmentJson}
+        <include refid="ownsProcessing"/>
+          AND processing_phase = 'GENERATING_FOLLOW_UP' AND follow_up_count &lt; 2
+    </update>
+
+    <update id="finishAssessment">
+        UPDATE session_questions SET processing_phase = #{phase}
+        <include refid="ownsProcessing"/>
+          AND processing_phase = 'ASSESSING'
+    </update>
+
     <update id="settleScored">
         UPDATE session_questions
         SET status = 'SCORED',
             score_status = 'SCORED',
+            processing_phase = NULL, processing_started_at = NULL, assessment_json = NULL,
             total_score = #{totalScore},
             score_json = #{scoreJson},
             active_interaction_id = NULL
-        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
-          AND status = 'PROCESSING'
-          AND answer_version = #{answerVersion}
+        <include refid="ownsProcessing"/>
+          AND processing_phase = 'SCORING'
     </update>
 
-    <update id="settleDegraded">
+    <sql id="degrade">
         UPDATE session_questions
-        SET status = 'DEGRADED',
-            score_status = 'DEGRADED',
+        SET status = 'DEGRADED', score_status = 'DEGRADED',
+            processing_phase = NULL, processing_started_at = NULL, assessment_json = NULL,
             active_interaction_id = NULL
-        WHERE id = #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
+    </sql>
+
+    <update id="settleDegraded">
+        <include refid="degrade"/>, degraded_code = #{code}
+        <include refid="ownsProcessing"/>
+    </update>
+
+    <update id="expireProcessing">
+        <include refid="degrade"/>, degraded_code = 'AI_TIMEOUT'
+        WHERE processing_started_at &lt; #{before}
           AND status = 'PROCESSING'
-          AND answer_version = #{answerVersion}
     </update>
 </mapper>

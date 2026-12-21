@@ -38,6 +38,7 @@ app:
   session-days: ${APP_SESSION_DAYS:7}
   cookie-secure: ${APP_COOKIE_SECURE:true}
   ai:
+    daily-budget-units: ${AI_DAILY_BUDGET_UNITS:-1}
     base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
     model: ${DEEPSEEK_MODEL:deepseek-chat}
     api-key: ${DEEPSEEK_API_KEY:}

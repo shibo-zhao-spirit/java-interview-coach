@@ -8,5 +8,11 @@ import java.time.LocalDate;
 /** AI 日预算用量映射器。 */
 @Mapper
 public interface AiBudgetMapper {
-    int addUsage(@Param("usageDate") LocalDate usageDate, @Param("units") long units);
+    int reserve(@Param("usageDate") LocalDate usageDate, @Param("units") long units,
+                @Param("limit") long limit);
+
+    int reconcile(@Param("usageDate") LocalDate usageDate, @Param("units") long units,
+                  @Param("actual") long actual);
+
+    boolean exhausted(@Param("usageDate") LocalDate usageDate, @Param("limit") long limit);
 }

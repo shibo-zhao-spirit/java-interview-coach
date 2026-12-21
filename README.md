@@ -1,11 +1,11 @@
 # Java 实习面试陪练
 
-给找 Java 实习的学生用的面试陪练：每天答 5 道题，AI 追问并按评分要点打分，答完出报告指出漏了什么。
+给找 Java 实习的学生用的面试陪练。游客每轮 3 题，登录用户每轮 5 题。答全直接评分，没讲清的要点最多追问两次，整轮报告区分初答覆盖、追问补齐和缺失。
 
 ## 结构
 
 - `backend/` Spring Boot 3 后端，使用 MyBatis-Plus + XML Mapper（数据层），端口 8080
-- `frontend/` Vue 3 + Vite 前端，端口 5173（模块 1 仅占位页）
+- `frontend/` Vue 3 + Vite 前端，端口 5173，支持练习、刷新恢复和本轮报告
 - `PLAN-codex.md` Codex 实施计划，`PLAN-v2-修订决议.md` 修订决议（冲突时以修订版为准）
 
 ## 启动
@@ -45,9 +45,16 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 见 `.env.example`。
 
-- `APP_MOCK_ENABLED=true` 时 AI 使用本地 mock 评分，不需要 DeepSeek Key；mock 会通过 SSE 发送 status、token、score、done 事件，并在 score 数据中标记 `"mock":true`。
+- `APP_MOCK_ENABLED=true` 使用本地关键词模拟，无需 DeepSeek Key。页面和事件标记模拟评分。种子题按关键词匹配，自定义题可直接用评分点描述验证流程。
 - `APP_MOCK_ENABLED=false` 时调用 DeepSeek。将 Key 设置在环境变量 `DEEPSEEK_API_KEY` 中；不要将 Key 写入仓库。DeepSeek 使用 `DEEPSEEK_BASE_URL` 配置 API 地址，默认值见 `.env.example`。
-- 后端 SSE 回答接口为 `POST /api/v1/sessions/{id}/questions/{questionId}/answers`，请求需带 `Idempotency-Key` 和 `answerText`，流式事件协议见 `docs/SSE-EVENTS.md`。
+- `AI_DAILY_BUDGET_UNITS` 以 token 计，按上海自然日统计。开发默认 `-1` 不限量，`0` 直接展示参考答案，正数启用上限。每次 Mock 预留 150，真实调用预留输入估算和输出上限，成功后按返回用量结算。
+- 回答接口为 `POST /api/v1/sessions/{id}/questions/{questionId}/answers`，请求带 `Idempotency-Key` 和 `answerText`。追答还要带当前 `followupId`，这样可以在不同追问中提交相同文字。见 [回答、恢复和报告协议](docs/SSE-EVENTS.md)。
+
+## 追问与结算
+
+提交后先在事务里记录回答，再让模型合并初答和历次追答，按题目快照核对每个评分点。模型只能推荐一个要点编号。后端核对该点仍有遗漏或含糊，再使用该点的 `followupPrompt` 生成追问。种子题已配好问法，自定义题库可选填这个字段，未填时引用该点描述。
+
+每题最多两次追问。只有最终结果对外给分，按 `Σ(快照权重 × 要点比例分) / 5` 计算。报告记录补齐的追问序号。追问目标无效时直接用有效的逐项结果评分。模型异常、结果无效或调用前额度不足时本题未评分，可对照参考答案继续。
 
 ## 模块进度
 
@@ -57,11 +64,11 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | 2 数据结构与题库导入 | 已完成：Flyway 建表（11 表）、questions.json 幂等导入（10 道种子题）、题目快照组件；Docker 构建改用阿里云 Maven 镜像 |
 | 3 登录与访问权限 | 已完成：注册、登录、Cookie 会话、登出、当前用户、题目可见性与写请求 Origin 校验；邮箱验证码/找回密码留待 V1.1，公开注册前必须补。 |
 | 4 轮次与日限额 | 已完成：游客 3 题×2 轮/日、登录 5 题×3 轮/日可选分类，选题随机且近 7 天降权、分类不足补齐标记，题目快照冻结，建轮幂等与进行中冲突 409，轮次恢复/放弃（不退额度），分类列表；mvn test 33/33（H2） |
-| 5 AI 适配与 Mock/SSE | 已完成：DeepSeek 与本地 mock AI 适配、回答幂等提交、SSE 流式评分和终态重放；AnswerControllerTest 已生成，尚未实测 |
-| 6 追问与评分结算 | 未开始 |
-| 7 降级、预算与限流 | 未开始 |
+| 5 AI 适配与 Mock/SSE | 已完成，本地 Mock 与模拟提供商响应均已验证 |
+| 6 追问与评分结算 | [五项验收](docs/MODULE-6-ACCEPTANCE.md)通过，含合并评分、恢复、并发幂等、本轮报告和 30 份本地分档样本 |
+| 7 降级、预算与限流 | 已接入本题降级和预算检查，自动熔断和接口限流待实现 |
 | 8 历史与错题本 | 未开始 |
-| 9 前端联调 | 未开始 |
+| 9 前端联调 | 本模块练习与本轮报告已可用，完整站点联调待进行 |
 | 10 部署上线 | 未开始 |
 
 ## 验证
@@ -74,4 +81,4 @@ npm install
 npm run build
 ```
 
-已知未验证：Docker compose 启动未实测（按计划延后）。实际端口以本 README 和 Compose 配置为准：后端 8080、前端 5173。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。
+本地测试使用 H2、Mock 和本地 HTTP 模拟服务。尚未用真实 DeepSeek 评估评分准确率，未实测 Docker Compose 与 PostgreSQL。实际端口为后端 8080、前端 5173。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。

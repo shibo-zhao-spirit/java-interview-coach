@@ -13,6 +13,10 @@ public class SessionQuestion {
     private int followUpCount;
     private int answerVersion;
     private Instant processingStartedAt;
+    private String processingPhase;
+    private String assessmentJson;
+    private boolean mock;
+    private String degradedCode;
     private String scoreStatus;
     private String scoreJson;
     private Double totalScore;
@@ -40,6 +44,14 @@ public class SessionQuestion {
     public void setAnswerVersion(int answerVersion) { this.answerVersion = answerVersion; }
     public Instant getProcessingStartedAt() { return processingStartedAt; }
     public void setProcessingStartedAt(Instant processingStartedAt) { this.processingStartedAt = processingStartedAt; }
+    public String getProcessingPhase() { return processingPhase; }
+    public void setProcessingPhase(String processingPhase) { this.processingPhase = processingPhase; }
+    public String getAssessmentJson() { return assessmentJson; }
+    public void setAssessmentJson(String assessmentJson) { this.assessmentJson = assessmentJson; }
+    public boolean isMock() { return mock; }
+    public void setMock(boolean mock) { this.mock = mock; }
+    public String getDegradedCode() { return degradedCode; }
+    public void setDegradedCode(String degradedCode) { this.degradedCode = degradedCode; }
     public String getScoreStatus() { return scoreStatus; }
     public void setScoreStatus(String scoreStatus) { this.scoreStatus = scoreStatus; }
     public String getScoreJson() { return scoreJson; }

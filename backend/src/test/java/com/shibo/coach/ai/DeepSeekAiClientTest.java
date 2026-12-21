@@ -1,0 +1,91 @@
+package com.shibo.coach.ai;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shibo.coach.config.AppProperties;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** 仅在回环地址模拟提供商返回的流，验证真实适配器和输出边界。 */
+class DeepSeekAiClientTest {
+    private final ObjectMapper json = new ObjectMapper();
+    private final AiClient.AiRequest request = new AiClient.AiRequest(null, null, null, "原题",
+            List.of(new AiClient.Criterion("a", "要点", 5, "提示")),
+            List.of(), List.of(), "不知道", "参考答案", "示例", 5);
+    private HttpServer provider;
+    private DeepSeekAiClient client;
+
+    @BeforeEach
+    void start() throws IOException {
+        provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.start();
+        var endpoint = "http://127.0.0.1:" + provider.getAddress().getPort();
+        var properties = new AppProperties(false, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
+                new AppProperties.Ai(endpoint, "fixture", "unused", 3, 0, -1L));
+        client = new DeepSeekAiClient(properties, new PromptBuilder(json), json);
+    }
+
+    @AfterEach
+    void stop() {
+        provider.stop(0);
+    }
+
+    @Test
+    void structuredResponseIsParsedWithoutLeakingRawTokens() {
+        respond("""
+                {"criteria":[{"code":"a","score":0,"missing":true,"evidence":""}],
+                "followupCode":"a","prompt":"换一题","totalScore":999}
+                """);
+        var tokens = new ArrayList<String>();
+        var result = client.evaluate(request, tokens::add);
+        assertThat(result.followupCode()).isEqualTo("a");
+        assertThat(result.promptTokens()).isEqualTo(20);
+        assertThat(result.completionTokens()).isEqualTo(10);
+        assertThat(result.criteria()).containsExactly(new AiClient.CriterionScore("a", 0, "", true));
+        assertThat(tokens).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "malformed", "{\"criteria\":[]} {}",
+            "{\"criteria\":[],\"criteria\":[]}",
+            "{\"criteria\":[{\"code\":\"a\",\"score\":4.5,\"missing\":false,\"evidence\":\"x\"}]}",
+            "{\"criteria\":[{\"code\":\"a\",\"score\":4294967296,\"missing\":true,\"evidence\":\"\"}]}"
+    })
+    void invalidPayloadFailsClosed(String data) {
+        respond(data);
+        assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOf(AiException.class);
+    }
+
+    private void respond(String output) {
+        provider.createContext("/chat/completions", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                int cut = output.length() / 2;
+                StringBuilder response = new StringBuilder();
+                for (String fragment : List.of(output.substring(0, cut), output.substring(cut))) {
+                    var chunk = Map.of("choices", List.of(Map.of("delta", Map.of("content", fragment))));
+                    response.append("data: ").append(json.writeValueAsString(chunk)).append("\n\n");
+                }
+                response.append("data: {\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":10}}\n\n")
+                        .append("data: [DONE]\n\n");
+                byte[] bytes = response.toString().getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+    }
+}

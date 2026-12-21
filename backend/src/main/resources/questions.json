@@ -15,31 +15,36 @@
           "code": "structure",
           "description": "说明数组+链表+红黑树结构",
           "weight": 2,
-          "ambiguityHint": "只说数组或只说链表，没提到树化"
+          "ambiguityHint": "只说数组或只说链表，没提到树化",
+          "followupPrompt": "HashMap 的桶内可能用到哪些数据结构？"
         },
         {
           "code": "put_flow",
           "description": "说明 hash 扰动、桶定位、equals 比较与覆盖/挂链",
           "weight": 3,
-          "ambiguityHint": "只说按 hash 放，没说 equals 比较"
+          "ambiguityHint": "只说按 hash 放，没说 equals 比较",
+          "followupPrompt": "put 时如何定位桶，并判断该更新哪个键值对？"
         },
         {
           "code": "resize",
           "description": "说明负载因子 0.75 与扩容为 2 倍",
           "weight": 2,
-          "ambiguityHint": "只说会扩容，没说触发条件"
+          "ambiguityHint": "只说会扩容，没说触发条件",
+          "followupPrompt": "什么情况下会触发扩容，容量会怎样变化？"
         },
         {
           "code": "treeify",
           "description": "说明链表长度 8 且容量>=64 树化、降到 6 退化",
           "weight": 2,
-          "ambiguityHint": "只说链表长了变树，没给条件"
+          "ambiguityHint": "只说链表长了变树，没给条件",
+          "followupPrompt": "桶内结构相互转换时有哪些阈值和前提？"
         },
         {
           "code": "thread_safety",
           "description": "说明线程不安全及并发替代方案",
           "weight": 1,
-          "ambiguityHint": "没提线程安全问题"
+          "ambiguityHint": "没提线程安全问题",
+          "followupPrompt": "多线程同时写入时，该如何选择 Map 实现？"
         }
       ]
     },
@@ -57,19 +62,22 @@
           "code": "contract",
           "description": "说明 equals 相等则 hashCode 必须相等、反之不成立",
           "weight": 3,
-          "ambiguityHint": "只说两者有关联，没说清约束方向"
+          "ambiguityHint": "只说两者有关联，没说清约束方向",
+          "followupPrompt": "两个方法的返回值之间，哪个方向的推论成立？"
         },
         {
           "code": "hashmap_reason",
           "description": "结合 HashMap 先 hash 定位再 equals 说明原因",
           "weight": 3,
-          "ambiguityHint": "没联系到 HashMap 查找流程"
+          "ambiguityHint": "没联系到 HashMap 查找流程",
+          "followupPrompt": "结合 HashMap 查找键的步骤，能解释一下为什么要一起重写吗？"
         },
         {
           "code": "mutable_key",
           "description": "提到 key 字段修改会导致查不到",
           "weight": 1,
-          "ambiguityHint": "没提可变 key 的风险"
+          "ambiguityHint": "没提可变 key 的风险",
+          "followupPrompt": "键入表以后再改参与计算的字段，会影响什么？"
         }
       ]
     },
@@ -87,25 +95,29 @@
           "code": "areas",
           "description": "完整列出五大运行时数据区",
           "weight": 2,
-          "ambiguityHint": "漏掉程序计数器或本地方法栈"
+          "ambiguityHint": "漏掉程序计数器或本地方法栈",
+          "followupPrompt": "JVM 运行时数据区完整列出来有哪些？"
         },
         {
           "code": "shared_private",
           "description": "正确区分线程共享与私有",
           "weight": 2,
-          "ambiguityHint": "把栈说成共享或堆说成私有"
+          "ambiguityHint": "把栈说成共享或堆说成私有",
+          "followupPrompt": "这些区域里，哪些由线程共享，哪些是每个线程独有的？"
         },
         {
           "code": "heap_generations",
           "description": "说明堆的新生代/老年代划分",
           "weight": 2,
-          "ambiguityHint": "只说堆存对象，没分代"
+          "ambiguityHint": "只说堆存对象，没分代",
+          "followupPrompt": "采用分代管理时，堆内存是怎么划分的？"
         },
         {
           "code": "metaspace",
           "description": "说明方法区 JDK8 后为元空间在本地内存",
           "weight": 1,
-          "ambiguityHint": "还说永久代且不提版本变化"
+          "ambiguityHint": "还说永久代且不提版本变化",
+          "followupPrompt": "JDK 8 以后方法区由什么实现，使用哪一部分内存？"
         }
       ]
     },
@@ -123,25 +135,29 @@
           "code": "params",
           "description": "列全六个核心参数",
           "weight": 2,
-          "ambiguityHint": "漏掉拒绝策略或线程工厂"
+          "ambiguityHint": "漏掉拒绝策略或线程工厂",
+          "followupPrompt": "构造线程池时，需要配置哪些核心参数？"
         },
         {
           "code": "flow",
           "description": "按核心线程→队列→最大线程→拒绝的顺序说明流程",
           "weight": 3,
-          "ambiguityHint": "顺序说反，如先扩最大线程再进队列"
+          "ambiguityHint": "顺序说反，如先扩最大线程再进队列",
+          "followupPrompt": "从提交任务到触发拒绝，线程池依次做哪些判断？"
         },
         {
           "code": "reject_policies",
           "description": "说出至少两种拒绝策略及行为",
           "weight": 2,
-          "ambiguityHint": "只提名字不说行为"
+          "ambiguityHint": "只提名字不说行为",
+          "followupPrompt": "能说出两种拒绝策略各自怎样处理任务吗？"
         },
         {
           "code": "executors_risk",
           "description": "指出 Executors 无界队列/无限线程的 OOM 风险",
           "weight": 1,
-          "ambiguityHint": "没提生产禁用原因"
+          "ambiguityHint": "没提生产禁用原因",
+          "followupPrompt": "使用 Executors 的快捷方法时，资源耗尽的风险从哪里来？"
         }
       ]
     },
@@ -159,25 +175,29 @@
           "code": "sync_semantics",
           "description": "说明 synchronized 互斥+可见+有序",
           "weight": 2,
-          "ambiguityHint": "只说加锁，没提可见性"
+          "ambiguityHint": "只说加锁，没提可见性",
+          "followupPrompt": "synchronized 对并发访问提供了哪些保证？"
         },
         {
           "code": "volatile_semantics",
           "description": "说明 volatile 可见性与禁止重排序",
           "weight": 2,
-          "ambiguityHint": "把 volatile 说成也能互斥"
+          "ambiguityHint": "把 volatile 说成也能互斥",
+          "followupPrompt": "volatile 对其他线程读到的值和指令执行顺序有什么影响？"
         },
         {
           "code": "atomicity",
           "description": "明确 volatile 不保证原子性并以 i++ 为例",
           "weight": 3,
-          "ambiguityHint": "认为 volatile 能保证 i++ 安全"
+          "ambiguityHint": "认为 volatile 能保证 i++ 安全",
+          "followupPrompt": "以 i++ 为例，volatile 能保证整个操作的原子性吗？"
         },
         {
           "code": "use_cases",
           "description": "给出各自典型使用场景",
           "weight": 1,
-          "ambiguityHint": "说不出使用场景"
+          "ambiguityHint": "说不出使用场景",
+          "followupPrompt": "这两种机制各适合什么使用场景？"
         }
       ]
     },
@@ -195,25 +215,29 @@
           "code": "function_conversion",
           "description": "说明函数运算/隐式转换导致失效",
           "weight": 2,
-          "ambiguityHint": "只罗列场景不说原因"
+          "ambiguityHint": "只罗列场景不说原因",
+          "followupPrompt": "对索引列做运算或类型转换，为什么可能影响索引查找？"
         },
         {
           "code": "like_or",
           "description": "说明 LIKE 前导 % 与 OR 无索引列失效",
           "weight": 2,
-          "ambiguityHint": "漏掉其中一类"
+          "ambiguityHint": "漏掉其中一类",
+          "followupPrompt": "使用 LIKE 或 OR 时，哪些写法可能导致索引失效？"
         },
         {
           "code": "leftmost_prefix",
           "description": "正确解释最左前缀与范围查询截断",
           "weight": 3,
-          "ambiguityHint": "以为联合索引任意列都能单独用"
+          "ambiguityHint": "以为联合索引任意列都能单独用",
+          "followupPrompt": "联合索引从哪一列开始匹配，遇到范围条件后还能用到哪些列？"
         },
         {
           "code": "explain",
           "description": "提到用 EXPLAIN 验证且优化器按成本选择",
           "weight": 1,
-          "ambiguityHint": "把失效说成绝对规则"
+          "ambiguityHint": "把失效说成绝对规则",
+          "followupPrompt": "怎样确认优化器最终是否选择了索引？"
         }
       ]
     },
@@ -231,25 +255,29 @@
           "code": "levels",
           "description": "列全四种隔离级别及对应问题",
           "weight": 2,
-          "ambiguityHint": "顺序或对应问题说错"
+          "ambiguityHint": "顺序或对应问题说错",
+          "followupPrompt": "每个事务隔离级别分别可能出现哪些读问题？"
         },
         {
           "code": "default",
           "description": "说明 InnoDB 默认可重复读",
           "weight": 1,
-          "ambiguityHint": "说默认读已提交"
+          "ambiguityHint": "说默认读已提交",
+          "followupPrompt": "InnoDB 默认使用哪个隔离级别？"
         },
         {
           "code": "mvcc_mechanism",
           "description": "说明 trx_id、roll_pointer、undo log 版本链与 ReadView",
           "weight": 3,
-          "ambiguityHint": "只说多版本不说实现"
+          "ambiguityHint": "只说多版本不说实现",
+          "followupPrompt": "在 MVCC 下，一次查询怎样找到自己可见的数据版本？"
         },
         {
           "code": "readview_timing",
           "description": "区分可重复读与读已提交的 ReadView 生成时机",
           "weight": 2,
-          "ambiguityHint": "说不出两者区别"
+          "ambiguityHint": "说不出两者区别",
+          "followupPrompt": "读已提交和可重复读创建 ReadView 的时机有什么不同？"
         }
       ]
     },
@@ -267,25 +295,29 @@
           "code": "cache_aside",
           "description": "说明 Cache Aside 读写流程",
           "weight": 2,
-          "ambiguityHint": "只说删缓存不说读流程"
+          "ambiguityHint": "只说删缓存不说读流程",
+          "followupPrompt": "按 Cache Aside 模式，一次读和一次写分别怎样操作缓存和数据库？"
         },
         {
           "code": "order_reason",
           "description": "解释先更新 DB 再删缓存及反序的问题",
           "weight": 3,
-          "ambiguityHint": "说不出顺序为什么重要"
+          "ambiguityHint": "说不出顺序为什么重要",
+          "followupPrompt": "如果把这两个写操作的顺序调换，并发读可能遇到什么问题？"
         },
         {
           "code": "residual_risk",
           "description": "指出先更新后删仍有小概率不一致",
           "weight": 1,
-          "ambiguityHint": "认为该方案强一致"
+          "ambiguityHint": "认为该方案强一致",
+          "followupPrompt": "按推荐顺序操作后，在哪种并发时序下仍可能读到旧值？"
         },
         {
           "code": "fallback",
           "description": "给出过期时间/延迟双删/binlog 订阅等兜底",
           "weight": 1,
-          "ambiguityHint": "没有兜底手段"
+          "ambiguityHint": "没有兜底手段",
+          "followupPrompt": "如果更新后缓存里仍有旧数据，你会如何处理？"
         }
       ]
     },
@@ -303,25 +335,29 @@
           "code": "penetration",
           "description": "定义穿透并给出空值缓存/布隆过滤器方案",
           "weight": 2,
-          "ambiguityHint": "与击穿混淆"
+          "ambiguityHint": "与击穿混淆",
+          "followupPrompt": "缓存穿透是怎么发生的，怎样拦截这类请求？"
         },
         {
           "code": "breakdown",
           "description": "定义击穿并给出互斥锁/逻辑过期方案",
           "weight": 2,
-          "ambiguityHint": "与雪崩混淆"
+          "ambiguityHint": "与雪崩混淆",
+          "followupPrompt": "缓存击穿时，怎样避免并发请求全部打到数据库？"
         },
         {
           "code": "avalanche",
           "description": "定义雪崩并给出随机过期/高可用/限流方案",
           "weight": 2,
-          "ambiguityHint": "方案与场景对不上"
+          "ambiguityHint": "方案与场景对不上",
+          "followupPrompt": "缓存雪崩的触发条件和应对办法是什么？"
         },
         {
           "code": "distinction",
           "description": "能一句话区分三者触发原因",
           "weight": 1,
-          "ambiguityHint": "三者定义互相串"
+          "ambiguityHint": "三者定义互相串",
+          "followupPrompt": "能用一句话区分这三种问题各自的触发原因吗？"
         }
       ]
     },
@@ -339,25 +375,29 @@
           "code": "self_invocation",
           "description": "说明同类自调用绕过代理导致失效",
           "weight": 3,
-          "ambiguityHint": "不知道自调用问题"
+          "ambiguityHint": "不知道自调用问题",
+          "followupPrompt": "同一个类里的方法互相调用时，事务拦截会怎样？"
         },
         {
           "code": "visibility_final",
           "description": "说明非 public/final 方法失效",
           "weight": 1,
-          "ambiguityHint": "漏掉可见性要求"
+          "ambiguityHint": "漏掉可见性要求",
+          "followupPrompt": "方法的可见性或修饰符会怎样影响事务代理？"
         },
         {
           "code": "exception_rules",
           "description": "说明异常被吞与受检异常默认不回滚、rollbackFor",
           "weight": 2,
-          "ambiguityHint": "以为所有异常都回滚"
+          "ambiguityHint": "以为所有异常都回滚",
+          "followupPrompt": "方法处理或抛出异常的方式会怎样影响事务回滚？"
         },
         {
           "code": "root_cause",
           "description": "归因到 AOP 代理机制",
           "weight": 1,
-          "ambiguityHint": "只背场景说不出原理"
+          "ambiguityHint": "只背场景说不出原理",
+          "followupPrompt": "从 Spring 实现声明式事务的机制看，这些失效场景有什么共同原因？"
         }
       ]
     }

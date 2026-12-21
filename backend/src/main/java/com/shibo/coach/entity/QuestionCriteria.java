@@ -9,6 +9,7 @@ public class QuestionCriteria {
     private String description;
     private int weight;
     private String ambiguityHint;
+    private String followupPrompt;
     private int sortOrder;
 
     public QuestionCriteria() {}
@@ -36,6 +37,8 @@ public class QuestionCriteria {
     public void setWeight(int weight) { this.weight = weight; }
     public String getAmbiguityHint() { return ambiguityHint; }
     public void setAmbiguityHint(String ambiguityHint) { this.ambiguityHint = ambiguityHint; }
+    public String getFollowupPrompt() { return followupPrompt; }
+    public void setFollowupPrompt(String followupPrompt) { this.followupPrompt = followupPrompt; }
     public int getSortOrder() { return sortOrder; }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
 }

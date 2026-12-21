@@ -10,6 +10,15 @@
         <result property="createdAt" column="created_at"/>
     </resultMap>
 
+    <insert id="insert">
+        INSERT INTO question_followups
+            (id, session_question_id, sequence_no, prompt, target_criteria_json, created_at)
+        VALUES
+            (#{id,typeHandler=com.shibo.coach.config.UuidTypeHandler},
+             #{sessionQuestionId,typeHandler=com.shibo.coach.config.UuidTypeHandler},
+             #{sequenceNo}, #{prompt}, #{targetCriteriaJson}, #{createdAt})
+    </insert>
+
     <select id="findBySessionQuestionId" resultMap="questionFollowupResultMap">
         SELECT id, session_question_id, sequence_no, prompt, target_criteria_json, created_at
         FROM question_followups

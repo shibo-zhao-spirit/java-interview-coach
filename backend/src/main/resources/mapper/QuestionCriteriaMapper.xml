@@ -8,16 +8,17 @@
         <result property="description" column="description"/>
         <result property="weight" column="weight"/>
         <result property="ambiguityHint" column="ambiguity_hint"/>
+        <result property="followupPrompt" column="followup_prompt"/>
         <result property="sortOrder" column="sort_order"/>
     </resultMap>
 
     <insert id="insert" parameterType="com.shibo.coach.entity.QuestionCriteria">
         INSERT INTO question_criteria (
-            id, question_id, code, description, weight, ambiguity_hint, sort_order
+            id, question_id, code, description, weight, ambiguity_hint, followup_prompt, sort_order
         )
         VALUES (
             #{id,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}, #{code}, #{description}, #{weight},
-            #{ambiguityHint}, #{sortOrder}
+            #{ambiguityHint}, #{followupPrompt}, #{sortOrder}
         )
     </insert>
 
@@ -26,7 +27,7 @@
     </delete>
 
     <select id="findByQuestionIdOrderBySortOrder" resultMap="questionCriteriaResultMap">
-        SELECT id, question_id, code, description, weight, ambiguity_hint, sort_order
+        SELECT id, question_id, code, description, weight, ambiguity_hint, followup_prompt, sort_order
         FROM question_criteria
         WHERE question_id = #{questionId,typeHandler=com.shibo.coach.config.UuidTypeHandler,javaType=java.util.UUID,jdbcType=OTHER}
         ORDER BY sort_order

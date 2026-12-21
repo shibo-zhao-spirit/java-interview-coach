@@ -1,18 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.shibo.coach.mapper.AiBudgetMapper">
-    <update id="addUsage">
+    <update id="reserve">
         MERGE INTO ai_budget_usage d
         USING (
             SELECT CAST(#{usageDate} AS DATE) AS usage_date,
                    CAST(#{units} AS BIGINT) AS units
         ) s
         ON d.usage_date = s.usage_date
-        WHEN MATCHED
-            THEN UPDATE SET used_units = d.used_units + s.units,
+        WHEN MATCHED AND d.breaker_state = 'CLOSED'
+            AND d.used_units + d.reserved_units + s.units &lt;= #{limit}
+            THEN UPDATE SET reserved_units = d.reserved_units + s.units,
                             updated_at = CURRENT_TIMESTAMP
-        WHEN NOT MATCHED
+        WHEN NOT MATCHED AND s.units &lt;= #{limit}
             THEN INSERT (usage_date, reserved_units, used_units, breaker_state, updated_at)
-                 VALUES (s.usage_date, 0, s.units, 'CLOSED', CURRENT_TIMESTAMP)
+                 VALUES (s.usage_date, s.units, 0, 'CLOSED', CURRENT_TIMESTAMP)
     </update>
+
+    <update id="reconcile">
+        UPDATE ai_budget_usage
+        SET reserved_units = reserved_units - #{units}, used_units = used_units + #{actual},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE usage_date = #{usageDate} AND reserved_units &gt;= #{units}
+    </update>
+
+    <select id="exhausted" resultType="boolean">
+        SELECT breaker_state = 'OPEN' OR used_units &gt;= #{limit}
+        FROM ai_budget_usage WHERE usage_date = #{usageDate}
+    </select>
 </mapper>

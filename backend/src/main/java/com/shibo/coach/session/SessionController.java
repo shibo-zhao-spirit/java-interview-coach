@@ -105,7 +105,13 @@ public class SessionController {
                 request.getRemoteAddr());
     }
 
-    public record AnswerRequest(String answerText) {
+    @GetMapping("/sessions/{id}/report")
+    public SessionModels.ReportView report(@PathVariable UUID id, HttpServletRequest request) {
+        Identity identity = identity(request, false);
+        return service.report(id, identity.userId(), identity.guestToken());
+    }
+
+    public record AnswerRequest(String answerText, UUID followupId) {
     }
 
     /** 提交回答并以 SSE 流式返回 AI 处理事件，契约见 docs/SSE-EVENTS.md。 */
@@ -128,7 +134,7 @@ public class SessionController {
         }
         Identity identity = identity(request, false);
         AnswerService.Prepared prepared = answerService.prepare(id, questionId,
-                identity.userId(), identity.guestToken(), rawKey.trim(), answerText);
+                identity.userId(), identity.guestToken(), rawKey.trim(), answerText, body.followupId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-cache")
                 .header("X-Accel-Buffering", "no")

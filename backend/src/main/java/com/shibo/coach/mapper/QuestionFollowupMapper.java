@@ -9,5 +9,7 @@ import java.util.UUID;
 
 @Mapper
 public interface QuestionFollowupMapper {
+    int insert(QuestionFollowup followup);
+
     List<QuestionFollowup> findBySessionQuestionId(@Param("sessionQuestionId") UUID sessionQuestionId);
 }

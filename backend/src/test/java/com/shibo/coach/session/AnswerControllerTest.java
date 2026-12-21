@@ -44,7 +44,7 @@ class AnswerControllerTest {
         String questionId = created.currentQuestionId();
 
         MvcResult response = postAnswer(ip, created.guestCookie(), created.sessionId(),
-                questionId, "answer-" + UUID.randomUUID(), "这是一个用于验证 mock 评分流程的回答。");
+                questionId, "answer-" + UUID.randomUUID(), "本题的核心要点已说明，验证 mock 评分流程。");
 
         String eventBody = completeStream(response);
         assertTrue(eventBody.contains("event: status"), eventBody);
@@ -84,7 +84,7 @@ class AnswerControllerTest {
         String key = "answer-" + UUID.randomUUID();
 
         completeStream(postAnswer(ip, created.guestCookie(), created.sessionId(),
-                questionId, key, "用于首次评分的回答。"));
+                questionId, key, "核心要点，用于首次评分。"));
 
         long submissionsBeforeReplay = answerCount(created.sessionQuestionId());
         long budgetBeforeReplay = usedUnitsToday();
@@ -131,7 +131,7 @@ class AnswerControllerTest {
         String questionId = created.currentQuestionId();
 
         completeStream(postAnswer(ip, created.guestCookie(), created.sessionId(),
-                questionId, "first-" + UUID.randomUUID(), "先提交一个有效回答。"));
+                questionId, "first-" + UUID.randomUUID(), "先提交包含核心要点的回答。"));
 
         mockMvc.perform(post(answerPath(created.sessionId(), questionId))
                         .cookie(created.guestCookie()).with(remote(ip))
@@ -152,6 +152,41 @@ class AnswerControllerTest {
                         .with(remote(uniqueIp())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void partiallyScoredRoundCountsOnlyRatedQuestionsAndShowsUnratedReference() throws Exception {
+        String ip = uniqueIp();
+        CreatedSession created = createGuestSession(ip, seedPublicQuestions(3));
+        String path = "/api/v1/sessions/" + created.sessionId();
+        Cookie guest = created.guestCookie();
+        String questionId = created.sessionQuestionId();
+        for (int i = 0; i < 3; i++) {
+            if (i == 1) {
+                jdbcTemplate.update("UPDATE ai_budget_usage SET breaker_state='OPEN'");
+            }
+            try {
+                String events = completeStream(postAnswer(ip, guest, created.sessionId(),
+                        questionId, "answer-" + i, "核心要点"));
+                assertTrue(events.contains(i == 1 ? "event: degraded" : "event: score"));
+            } finally {
+                if (i == 1) {
+                    jdbcTemplate.update("UPDATE ai_budget_usage SET breaker_state='CLOSED'");
+                }
+            }
+            MvcResult next = mockMvc.perform(post(path + "/questions/" + questionId + "/next")
+                    .cookie(guest).with(remote(ip))).andExpect(status().isOk()).andReturn();
+            questionId = json(next).at("/currentQuestion/id").asText();
+        }
+        mockMvc.perform(get(path + "/report").cookie(guest))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scoreStatus").value("PARTIAL"))
+                .andExpect(jsonPath("$.totalScore").value(20))
+                .andExpect(jsonPath("$.maxScore").value(30))
+                .andExpect(jsonPath("$.scoredMaxScore").value(20))
+                .andExpect(jsonPath("$.questions[1].result.scoreStatus").value("DEGRADED"))
+                .andExpect(jsonPath("$.questions[1].result.totalScore").isEmpty())
+                .andExpect(jsonPath("$.questions[1].result.oralSummary").value("口述版"));
     }
 
     @Test

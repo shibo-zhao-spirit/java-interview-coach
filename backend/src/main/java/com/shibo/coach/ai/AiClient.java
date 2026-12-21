@@ -15,6 +15,7 @@ public interface AiClient {
             String questionPrompt,
             List<Criterion> criteria,
             List<String> historyAnswers,
+            List<String> followupPrompts,
             String currentAnswer,
             String referenceAnswer,
             String oralSummary,
@@ -24,12 +25,14 @@ public interface AiClient {
     record Criterion(String code, String description, int weight, String ambiguityHint) {
     }
 
+    /** followupCode 是候选要点，不能包含任意追问文本。总分字段不参与结算。 */
     record AiResult(
             List<CriterionScore> criteria,
             double totalScore,
             int promptTokens,
             int completionTokens,
-            boolean mock) {
+            boolean mock,
+            String followupCode) {
     }
 
     record CriterionScore(String code, int score, String evidence, boolean missing) {
