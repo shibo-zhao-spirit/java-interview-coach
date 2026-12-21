@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, post, type User } from './practice'
 import Icon from './Icon.vue'
+import { useCooldown } from './useCooldown'
 
 const props = defineProps<{ user: User | null, active: boolean, hasDraft: boolean }>()
 const emit = defineEmits<{ close: [], changed: [] }>()
@@ -12,11 +13,13 @@ const password = ref('')
 const busy = ref(false)
 const error = ref('')
 const action = computed(() => props.user ? '退出登录' : register.value ? '注册' : '登录')
+const { seconds, wait } = useCooldown('login')
+const limited = computed(() => !props.user && !register.value && seconds.value > 0)
 
 onMounted(() => dialog.value?.showModal())
 
 async function submit() {
-  if (busy.value) return
+  if (busy.value || limited.value) return
   busy.value = true
   error.value = ''
   try {
@@ -25,7 +28,8 @@ async function submit() {
       { email: email.value.trim(), password: password.value })
     emit('changed')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '连接中断，请检查网络后重试。'
+    if (e instanceof ApiError && e.retryAfter) wait(e.retryAfter)
+    else error.value = e instanceof ApiError ? e.message : '连接中断，请检查网络后重试。'
   } finally {
     password.value = ''
     busy.value = false
@@ -59,7 +63,8 @@ async function submit() {
         {{ hasDraft ? '尚未提交的草稿将清空。' : '' }}
       </p>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button class="primary" :disabled="busy">{{ busy ? '处理中…' : action }}</button>
+      <p v-if="limited" class="hint" role="status">登录过于频繁，请在 {{ seconds }} 秒后重试。</p>
+      <button class="primary" :disabled="busy || limited">{{ busy ? '处理中…' : action }}</button>
       <button v-if="!user" type="button" class="link" :disabled="busy"
         @click="register = !register; error = ''; password = ''">
         {{ register ? '已有账号，去登录' : '还没有账号？注册' }}

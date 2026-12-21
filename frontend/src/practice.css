@@ -47,22 +47,11 @@ button:enabled:hover:not(.link) { background: #f5f5f5 }
 .steps { display: flex; gap: 6px; max-width: 45%; flex: 1 }
 .steps i { flex: 1; height: 5px; border-radius: 3px; background: var(--line) }
 .steps .filled { background: black }
-.supplement { font-size: 14px; margin-bottom: 14px }
-.answer-form label { display: block; font-weight: 600; margin: 26px 0 8px }
-textarea {
-  display: block; background: white; color: inherit; font: inherit; width: 100%; resize: vertical;
-  border: 1px solid #bbb; border-radius: 10px; padding: 16px;
-}
 .actions { margin-top: 18px }
 .actions .primary { margin-left: auto }
-.timeline { border-top: 1px solid var(--line); margin-top: 22px }
-.answer, .followup { margin-top: 18px }
-.timeline strong { font-size: 14px }
-.timeline p { margin-top: 4px }
-.followup { padding: 4px 16px; border-left: 3px solid black }
-.pending { margin-top: 24px }
 .notice { padding: 14px 18px; border: 1px solid; border-radius: 10px; margin: 0 0 20px; font-size: 14px }
 .report-head { margin-bottom: 24px }
+.total { white-space: nowrap }
 .total b { font-size: 36px }
 @media (max-width: 560px) {
   .card { border-radius: 12px; padding: 18px }

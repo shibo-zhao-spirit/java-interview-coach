@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import type { Result } from './practice'
-defineProps<{ result: Result }>()
+defineProps<{ result: Result, expanded?: boolean }>()
+const reasons: Record<string, string> = {
+  AI_BUDGET_EXCEEDED: '今日 AI 额度不足。',
+  AI_TIMEOUT: '评分超时。',
+  AI_RESTARTED: '服务重启，评分中断。'
+}
 </script>
 
 <template>
   <div class="results">
     <div v-if="result.scoreStatus === 'DEGRADED'" class="notice">
       <strong>本题未评分</strong>
-      {{ result.degradedCode === 'AI_BUDGET_EXCEEDED' ? '今日 AI 额度不足。' : '评分服务暂时不可用。' }}
+      {{ reasons[result.degradedCode || ''] || '评分服务暂时不可用。' }}
       可对照下方参考答案复习。
     </div>
     <template v-else>
@@ -30,7 +35,7 @@ defineProps<{ result: Result }>()
         </li>
       </ul>
     </template>
-    <details :open="result.scoreStatus === 'DEGRADED'">
+    <details :open="expanded || result.scoreStatus === 'DEGRADED'">
       <summary>参考答案与口述示例</summary>
       <p>{{ result.referenceAnswer }}</p>
       <h4>面试时可以这样说</h4>

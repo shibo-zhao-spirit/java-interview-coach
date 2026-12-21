@@ -55,7 +55,7 @@ function close() {
     </div>
   </component>
 
-  <div class="workspace">
+  <div class="workspace" :class="{ practicing: active }">
     <header>
       <button class="icon-button" :aria-label="narrow || collapsed ? '展开侧栏' : '收起侧栏'" @click="toggle">
         <Icon :name="narrow ? 'menu' : 'panel'" />
@@ -102,6 +102,12 @@ header strong { font-size: 15px; font-weight: 600 }
 .quota { gap: 7px; white-space: nowrap }
 .quota svg { width: 17px; height: 17px }
 main { max-width: 876px; padding: 0 32px; margin: clamp(38px, 7vh, 84px) auto 56px; overflow-wrap: anywhere }
+.practicing { display: flex; flex-direction: column; height: 100dvh; min-height: 510px }
+.practicing header { flex: none }
+.practicing main {
+  display: flex; flex-direction: column; flex: 1; width: 100%; min-height: 0;
+  margin-block: clamp(14px, 3vh, 32px) 0;
+}
 @media (max-width: 760px) {
   dialog.sidebar { position: fixed; margin: 0; width: min(284px, 90vw); max-height: none; border: 0 }
   header { padding: 0 16px 0 10px; height: 58px; gap: 6px }

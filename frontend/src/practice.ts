@@ -35,7 +35,7 @@ export interface Result {
   mock: boolean
   scoreStatus: 'SCORED' | 'DEGRADED'
   totalScore: number | null
-  maxScore: number
+  maxScore: number | null
   degradedCode: string | null
   referenceAnswer: string
   oralSummary: string
@@ -76,13 +76,14 @@ export interface Report {
   totalScore: number | null
   maxScore: number
   scoredMaxScore: number
-  questions: { id: string, originalQuestion: Original, result: Result }[]
+  questions: { id: string, originalQuestion: Original, followUpCount: number, result: Result }[]
 }
 
 export class ApiError extends Error {
   status: number
   code: string
   activeSessionId?: string
+  retryAfter = 0
 
   constructor(status: number, data: { message: string, code: string, activeSessionId?: string }) {
     super(data.message || '请求失败，请重新加载。')
@@ -92,12 +93,21 @@ export class ApiError extends Error {
   }
 }
 
+async function responseError(response: Response) {
+  const data = await response.json().catch(() => ({ code: '', message: '' }))
+  const error = new ApiError(response.status, data)
+  if (response.status === 429 && error.code !== 'DAILY_LIMIT_REACHED' && error.code !== 'REGISTER_RATE_LIMITED') {
+    const seconds = Number(response.headers.get('Retry-After'))
+    if (Number.isFinite(seconds) && seconds > 0) error.retryAfter = Math.ceil(seconds)
+  }
+  return error
+}
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api/v1/' + path, { signal: AbortSignal.timeout(12000), ...options })
   if (response.status === 204) return undefined as T
-  const data = await response.json()
-  if (!response.ok) throw new ApiError(response.status, data)
-  return data
+  if (!response.ok) throw await responseError(response)
+  return response.json()
 }
 
 export function post<T>(path: string, body?: unknown, key?: string) {
@@ -125,8 +135,23 @@ export async function loadWorkspace(): Promise<Workspace> {
   return { user, config, categories }
 }
 
-// SSE 只更新处理阶段。收到终态或断开时都从服务端恢复完整时间线。
-export async function sendAnswer(session: Session, text: string, onPhase: (phase: string) => void) {
+export type Question = NonNullable<Session['currentQuestion']>
+export type AnswerUpdate =
+  | { type: 'status', interactionStatus: string }
+  | { type: 'token', text: string }
+  | { type: 'followup', followupId: string, prompt: string, sequenceNo: number }
+  | { type: 'result', result: Result }
+
+type AnswerEvent = { sessionId: string, sessionQuestionId: string, mock: boolean } & (
+  | Exclude<AnswerUpdate, { type: 'result' }>
+  | { type: 'score', totalScore: number, maxScore: number, criteria: NonNullable<Result['score']>,
+      referenceAnswer: string, oralSummary: string }
+  | { type: 'degraded', code: string, referenceAnswer: string, oralSummary: string }
+  | { type: 'done' | 'error' }
+)
+
+// 流中只展示服务端已经给出的字段，结束后由轮次快照确认可执行的下一步。
+export async function sendAnswer(session: Session, text: string, update: (value: AnswerUpdate) => void) {
   const q = session.currentQuestion!
   const followupId = q.activeInteractionId
   const response = await fetch('/api/v1/sessions/' + session.id + '/questions/' + q.id + '/answers', {
@@ -138,7 +163,7 @@ export async function sendAnswer(session: Session, text: string, onPhase: (phase
     body: JSON.stringify({ answerText: text, followupId }),
     signal: AbortSignal.timeout(25000)
   })
-  if (!response.ok) throw new Error((await response.json()).message || '提交失败，请重试。')
+  if (!response.ok) throw await responseError(response)
   if (!response.body) return
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -150,9 +175,30 @@ export async function sendAnswer(session: Session, text: string, onPhase: (phase
       buffer = lines.pop()!
       for (const line of lines) {
         if (!line.startsWith('data:')) continue
-        const event = JSON.parse(line.slice(5))
-        if (event.type === 'status') onPhase(event.interactionStatus)
-        if (event.type === 'done' || event.type === 'error') return
+        const event: AnswerEvent = JSON.parse(line.slice(5))
+        if (event.sessionId !== session.id || event.sessionQuestionId !== q.id) continue
+        switch (event.type) {
+          case 'done':
+          case 'error':
+            return
+          case 'status':
+          case 'token':
+          case 'followup':
+            update(event)
+            break
+          case 'score':
+          case 'degraded':
+            update({ type: 'result', result: {
+              mock: event.mock,
+              referenceAnswer: event.referenceAnswer,
+              oralSummary: event.oralSummary,
+              ...(event.type === 'score'
+                ? { scoreStatus: 'SCORED', totalScore: event.totalScore, maxScore: event.maxScore,
+                    score: event.criteria, degradedCode: null }
+                : { scoreStatus: 'DEGRADED', totalScore: null, maxScore: null,
+                    score: null, degradedCode: event.code })
+            } })
+        }
       }
     }
   } finally {

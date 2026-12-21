@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { Workspace } from './practice'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ workspace: Workspace, busy: boolean }>()
+const props = defineProps<{ workspace: Workspace, busy: boolean, cooldown: number }>()
 defineEmits<{ start: [category: string | null], account: [], retry: [] }>()
 
 const icons: Record<string, InstanceType<typeof Icon>['$props']['name']> = {
@@ -63,6 +63,7 @@ const supplement = computed(() => selected.value ? Math.max(count.value - select
       <div aria-live="polite">
         <strong>本轮 {{ count }} 题</strong>
         <p v-if="!config.remainingSessionsToday">今日练习次数已用完，明天再来练习。</p>
+        <p v-else-if="cooldown">新建练习过于频繁，请在 {{ cooldown }} 秒后重试。</p>
         <p v-else-if="supplement">该分类有 {{ selected?.questionCount }} 题，将从其他公开题中补齐 {{ supplement }} 题。</p>
         <p v-else-if="!workspace.user">游客模式，<button type="button" class="link"
           :disabled="busy" @click="$emit('account')">登录</button>后每轮可练 {{ config.userQuestionsPerSession }} 题。</p>
@@ -70,7 +71,7 @@ const supplement = computed(() => selected.value ? Math.max(count.value - select
       </div>
       <button v-if="!config.remainingSessionsToday && !workspace.user" type="button" class="primary"
         :disabled="busy" @click="$emit('account')">登录或注册 <Icon name="arrow" /></button>
-      <button v-else class="primary" :disabled="busy || !workspace.categories?.length || !config.remainingSessionsToday">
+      <button v-else class="primary" :disabled="busy || !!cooldown || !workspace.categories?.length || !config.remainingSessionsToday">
         {{ config.remainingSessionsToday ? '开始练习' : '今日次数已用完' }} <Icon v-if="config.remainingSessionsToday" name="arrow" />
       </button>
     </div>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, ApiError, currentUser, loadWorkspace, post, sendAnswer, type Workspace, type Session, type Report } from './practice'
+import { api, ApiError, currentUser, loadWorkspace, post, sendAnswer, type Workspace, type Session, type Report, type AnswerUpdate } from './practice'
 import AccountDialog from './AccountDialog.vue'
+import QuestionPanel from './QuestionPanel.vue'
+import { useCooldown } from './useCooldown'
 import Icon from './Icon.vue'
 import NewPractice from './NewPractice.vue'
 import ScoreDetails from './ScoreDetails.vue'
@@ -14,24 +16,22 @@ const question = computed(() => session.value?.currentQuestion)
 const active = computed(() => session.value?.status === 'IN_PROGRESS')
 const accountOpen = ref(false)
 const draft = ref('')
-const phase = ref('')
+const live = ref<AnswerUpdate>()
+const { seconds: startWait, wait: limitStart } = useCooldown('start')
+const { seconds: answerWait, wait: limitAnswer } = useCooldown('answer')
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const processing = computed(() => phase.value || (question.value?.status === 'PROCESSING'
-  ? question.value.interactionStatus || 'PROCESSING' : ''))
-const statusText: Record<string, string> = {
-  SUBMITTING: '正在提交回答…',
-  ASSESSING: '正在核对回答要点…',
-  GENERATING_FOLLOW_UP: '正在生成追问…',
-  SCORING: '正在评分…'
-}
+const processing = computed(() => !!live.value || question.value?.status === 'PROCESSING')
+let pollStarted = 0
 let poll: number | undefined
 let pendingCreate: { key: string, category: string | null } | undefined
 const savedId = 'coach.currentSession'
 
 function clearSession() {
   window.clearTimeout(poll)
+  live.value = undefined
+  pollStarted = 0
   session.value = undefined
   report.value = undefined
   draft.value = ''
@@ -54,12 +54,19 @@ async function display(view: Session) {
   }
   if (session.value?.id !== view.id) report.value = undefined
   if (changedQuestion) window.scrollTo(0, 0)
+  live.value = undefined
   session.value = view
   pendingCreate = undefined
   sessionStorage.setItem(savedId, view.id)
+  if (view.currentQuestion?.status !== 'PROCESSING') pollStarted = 0
   if (view.status === 'SETTLED') {
     report.value = await api<Report>('sessions/' + view.id + '/report')
   } else if (view.currentQuestion?.status === 'PROCESSING') {
+    pollStarted ||= Date.now()
+    if (Date.now() - pollStarted > 90000) {
+      error.value = '处理时间较长，已暂停自动查询。请稍后查询进度，无需重新提交。'
+      return
+    }
     poll = window.setTimeout(() => run(() => fetchSession(view.id)), 1500)
   }
 }
@@ -79,7 +86,6 @@ async function run(action: () => Promise<void>) {
     error.value = e instanceof Error && !(e instanceof TypeError || e instanceof DOMException || e instanceof SyntaxError)
       ? e.message : '连接中断，重新连接后可继续练习。'
   } finally {
-    phase.value = ''
     busy.value = false
   }
 }
@@ -101,6 +107,7 @@ async function restoreWorkspace() {
 }
 
 function restore() {
+  pollStarted = 0
   return run(restoreWorkspace)
 }
 
@@ -122,7 +129,7 @@ function newPractice() {
 
 function start(category: string | null) {
   const config = workspace.value?.config
-  if (!config?.remainingSessionsToday || config.activeSessionId || active.value) return
+  if (startWait.value || !config?.remainingSessionsToday || config.activeSessionId || active.value) return
   return run(async () => {
     // 另一标签页可能已切换账号，不能按旧页面的题数和分类直接扣轮次。
     if ((await currentUser())?.id !== workspace.value?.user?.id) {
@@ -138,7 +145,11 @@ function start(category: string | null) {
       view = await post<Session>('sessions', { category }, pendingCreate.key)
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      if (e.code === 'DAILY_LIMIT_REACHED') config.remainingSessionsToday = 0
+      if (e.retryAfter) return limitStart(e.retryAfter)
+      if (e.code === 'DAILY_LIMIT_REACHED') {
+        config.remainingSessionsToday = 0
+        return
+      }
       if (e.status !== 409 || !e.activeSessionId) throw e
       config.activeSessionId = e.activeSessionId
       await fetchSession(e.activeSessionId)
@@ -152,18 +163,28 @@ function start(category: string | null) {
 function submit() {
   const view = session.value
   const q = view?.currentQuestion
-  if (!view || !q || processing.value || !draft.value.trim()) return
+  const text = draft.value.trim()
+  if (!view || !q || processing.value || answerWait.value || !text) return
+  if (q.status !== 'ANSWERING' && q.status !== 'FOLLOW_UP') return
   return run(async () => {
-    phase.value = 'SUBMITTING'
+    live.value = { type: 'status', interactionStatus: 'SUBMITTING' }
     let failure: unknown
     try {
-      await sendAnswer(view, draft.value.trim(), value => { phase.value = value })
+      await sendAnswer(view, text, event => { live.value = event })
     } catch (e) {
+      // 应用限流发生在接收回答之前，保留输入，不进入 AI 处理或降级流程。
+      if (e instanceof ApiError && e.status === 429) {
+        live.value = undefined
+        if (e.retryAfter) return limitAnswer(e.retryAfter)
+        throw e
+      }
       failure = e
     }
+    // 断线后若查询也失败，保留流中已收到的内容并锁住提交，只允许查询。
     const fresh = await api<Session>('sessions/' + view.id)
     await display(fresh)
-    if (fresh.currentQuestion?.id === q.id && fresh.currentQuestion.answers.length === q.answers.length) {
+    const current = fresh.currentQuestion
+    if (current?.id === q.id && current.status === q.status && current.answers.length === q.answers.length) {
       throw failure || new Error('回答尚未收到，请重试。')
     }
   })
@@ -195,15 +216,17 @@ onBeforeUnmount(() => {
     <div v-if="notice" class="notice" role="status">{{ notice }}</div>
     <div v-if="error" class="notice error" role="alert">
       <span>{{ error }}</span>
-      <button class="link" :disabled="busy" @click="restore">重新加载</button>
+      <button class="link" :disabled="busy" @click="restore">{{ processing ? '查询进度' : '重新加载' }}</button>
     </div>
     <template v-if="report && workspace">
       <section class="report-head">
         <div>
-          <div class="eyebrow">本轮共 {{ report.questions.length }} 题</div>
+          <div class="eyebrow">本轮共 {{ report.questions.length }} 题 · {{
+            report.scoreStatus === 'SCORED' ? '完整评分' : report.scoreStatus === 'PARTIAL' ? '部分评分' : '未评分'
+          }}</div>
           <h1>本轮报告</h1>
         </div>
-        <div v-if="report.totalScore !== null" class="total">
+        <div v-if="report.scoreStatus !== 'DEGRADED' && report.totalScore !== null" class="total">
           <b>{{ report.totalScore }}</b> / {{ report.scoredMaxScore }} 分
         </div>
       </section>
@@ -211,7 +234,9 @@ onBeforeUnmount(() => {
         {{ report.scoreStatus === 'PARTIAL' ? '本轮未完整评分，得分和满分只统计已评分题。' : '本轮未评分，可逐题查看参考答案。' }}
       </p>
       <article v-for="(item, i) in report.questions" :key="item.id" class="card">
-        <div class="eyebrow">第 {{ i + 1 }} 题 · {{ item.originalQuestion.category }}</div>
+        <div class="eyebrow">
+          第 {{ i + 1 }} 题 · {{ item.originalQuestion.category }} · 追问 {{ item.followUpCount }} 次
+        </div>
         <h2>{{ item.originalQuestion.prompt }}</h2>
         <ScoreDetails :result="item.result" />
       </article>
@@ -224,63 +249,12 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <template v-else-if="session?.status === 'IN_PROGRESS' && question">
-      <div class="progress">
-        <span>第 {{ session.currentIndex + 1 }} / {{ session.questionCount }} 题</span>
-        <div class="steps" aria-hidden="true">
-          <i v-for="n in session.questionCount" :key="n" :class="{ filled: n <= session.currentIndex + 1 }"></i>
-        </div>
-        <span>{{ question.originalQuestion.category }}</span>
-      </div>
-      <div v-if="session.supplementedQuestionCount" class="supplement">
-        {{ session.category }} 题量不足，本轮从其他公开题中补齐 {{ session.supplementedQuestionCount }} 题。
-      </div>
-      <article class="card">
-        <div class="eyebrow">原题{{ question.supplemented ? ' · 补充题' : '' }}</div>
-        <h1>{{ question.originalQuestion.prompt }}</h1>
-        <div v-if="question.answers.length" class="timeline">
-          <div class="answer">
-            <strong>我的初答</strong><p>{{ question.answers[0].answerText }}</p>
-          </div>
-          <template v-for="f in question.followups" :key="f.id">
-            <div class="followup">
-              <strong>追问 {{ f.sequenceNo }} / 2</strong>
-              <p>{{ f.prompt }}</p>
-            </div>
-            <div v-if="question.answers[f.sequenceNo]" class="answer">
-              <strong>我的补充</strong><p>{{ question.answers[f.sequenceNo].answerText }}</p>
-            </div>
-          </template>
-        </div>
-
-        <div v-if="processing && !error" class="pending" role="status">
-          {{ statusText[processing] || '正在处理回答…' }}
-        </div>
-        <template v-else-if="question.result">
-          <ScoreDetails :result="question.result" />
-          <div class="actions">
-            <button class="primary" :disabled="busy" @click="next">
-              {{ session.currentIndex + 1 === session.questionCount ? '查看本轮报告' : '下一题' }} <Icon name="arrow" />
-            </button>
-          </div>
-        </template>
-        <form v-else-if="!processing" class="answer-form" @submit.prevent="submit">
-          <label for="answer">{{ question.status === 'FOLLOW_UP' ? '补充回答' : '我的回答' }}</label>
-          <textarea id="answer" v-model="draft" maxlength="2000" :disabled="busy" required
-            :rows="question.followups.length ? 4 : 7"
-            :placeholder="question.followups.length ? '只需补充上面追问的内容…' : '像面试时一样，用自己的话回答…'"></textarea>
-          <div class="actions">
-            <small>{{ draft.length }} / 2000</small>
-            <button class="primary" :disabled="busy || !draft.trim()">
-              {{ question.status === 'FOLLOW_UP' ? '提交补充' : '提交回答' }} <Icon name="arrow" />
-            </button>
-          </div>
-        </form>
-      </article>
-    </template>
+    <QuestionPanel v-else-if="session?.status === 'IN_PROGRESS' && question"
+      :key="question.id" v-model="draft" :session="session" :question="question" :live="live"
+      :busy="busy" :cooldown="answerWait" :failed="!!error" @submit="submit" @next="next" />
 
     <NewPractice v-else-if="workspace && !session && !workspace.config.activeSessionId"
-      :key="workspace.user?.id ?? 'guest'" :workspace="workspace" :busy="busy"
+      :key="workspace.user?.id ?? 'guest'" :workspace="workspace" :busy="busy" :cooldown="startWait"
       @account="accountOpen = true" @start="start" @retry="restore" />
     <p v-else-if="!error" role="status">正在加载练习…</p>
   </WorkspaceShell>
