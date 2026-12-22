@@ -36,7 +36,7 @@ public class MistakeBookService {
 
     /** 只随胜出的最终评分事务写入，访客没有错题本。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void record(UUID userId, UUID questionId, UUID sessionId, double score, int maxScore) {
+    public void record(UUID userId, UUID questionId, UUID sessionId, double score, int maxScore, boolean hinted) {
         if (userId == null) {
             return;
         }
@@ -44,7 +44,7 @@ public class MistakeBookService {
         var item = new MistakeBookItem(UUID.randomUUID(), userId, questionId, score, score, sessionId, now, now);
         boolean belowThreshold = BigDecimal.valueOf(score)
                 .compareTo(BigDecimal.valueOf(maxScore).multiply(ENTRY_RATIO)) < 0;
-        if (!belowThreshold) {
+        if (!hinted && !belowThreshold) {
             mistakes.updateIfPresent(item);
             return;
         }

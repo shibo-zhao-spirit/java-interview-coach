@@ -44,21 +44,23 @@ data: {"type":"done","sessionId":"s","sessionQuestionId":"q","interactionId":"a1
 |---|---|---|
 | ANSWERING | ANSWERING | 输入初答 |
 | PROCESSING | ASSESSING | 核对要点，禁用提交 |
-| PROCESSING | GENERATING_FOLLOW_UP | 已确认有缺失或含糊，正在生成一条追问 |
+| PROCESSING | GENERATING_FOLLOW_UP | 正在生成补漏、纠正、提示或深挖追问 |
 | FOLLOW_UP | FOLLOW_UP | 显示原题、全部回答、历次追问，可补充 |
 | PROCESSING | SCORING | 正在评分，禁用提交 |
 | SCORED | SCORED | 展示得分、漏点和参考答案 |
 | DEGRADED | DEGRADED | 展示未评分提示和参考答案 |
 
-第二次追答直接进入 `SCORING`。每次回答只提交一次合并评估，模型返回的总分、自由文本和未验证的逐项分数不转发到客户端。可选的 `token` 只用于展示进度。成功评分后发送 `score`，再发送 `done(SCORED)`。
+每题至多追问两次。补漏只问仍缺失且没有问过的评分点。基础题至多引导纠正或提示一次。初答无缺口且达到 80% 的机制题深挖一次。第二次追答直接进入 `SCORING`。每次回答只提交一次合并评估，模型返回的总分、自由文本和未验证的逐项分数不转发到客户端。可选的 `token` 只用于展示进度。成功评分后发送 `score`，再发送 `done(SCORED)`。
 
 ```text
 id: f1:3
 event: score
-data: {"type":"score","sessionId":"s","sessionQuestionId":"q","interactionId":"f1","mock":false,"scoreStatus":"SCORED","totalScore":4.6,"maxScore":5,"criteria":[{"code":"bucket","description":"桶定位","weight":3,"score":5,"evidence":"哈希定位","missing":false,"supplemented":false,"supplementedAt":null},{"code":"collision","description":"冲突处理","weight":2,"score":4,"evidence":"用链表","missing":false,"supplemented":true,"supplementedAt":1}],"referenceAnswer":"参考答案","oralSummary":"口述示例"}
+data: {"type":"score","sessionId":"s","sessionQuestionId":"q","interactionId":"f1","mock":false,"scoreStatus":"SCORED","totalScore":4.6,"maxScore":5,"outcome":"GAP","criteria":[{"code":"bucket","description":"桶定位","weight":3,"score":5,"evidence":"哈希定位","evidenceAt":0,"missing":false,"supplemented":false,"supplementedAt":null},{"code":"collision","description":"冲突处理","weight":2,"score":4,"evidence":"用链表","evidenceAt":1,"missing":false,"supplemented":true,"supplementedAt":1}],"referenceAnswer":"参考答案","oralSummary":"口述示例"}
 ```
 
-要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0，含糊可得 1 至 2 的部分分，3 至 5 表示明确覆盖。证据必须能在回答中找到。未覆盖或仍含糊的要点记 `missing=true`。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。只有题目已结算时才返回这些信息。
+要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0，含糊可得 1 至 2 的部分分，3 至 5 表示明确覆盖。证据必须能在回答中找到。未覆盖或仍含糊的要点记 `missing=true`。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。每条 evidence 是对应回答的连续原文，evidenceAt 为 0 表示初答，为 1 或 2 表示相应追答。深挖点同时保留初答依据和单独的 deepEvidence。只有题目已结算时才返回这些信息。
+
+score 事件和恢复、报告中的 result 都含 outcome。GAP 表示补漏，DEEP 表示深挖，BASIC_COMPLETE 表示基础题无需追问，CORRECTION 表示引导纠正。HINT_ANSWERED 和 HINT_MISSED 分别表示提示后答出和仍未答出，按权重算分后封顶 60%，登录用户均记入错题本。旧报告和无特殊路径的题可为空字符串。
 
 无法有效评分时发送 `degraded`，再发送 `done(DEGRADED)`。原因包括 `AI_UNAVAILABLE`、`AI_BUDGET_EXCEEDED`、`AI_TIMEOUT` 、`AI_RESTARTED` 和 `PROCESSING_ERROR`。
 

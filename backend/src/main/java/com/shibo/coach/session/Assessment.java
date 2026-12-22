@@ -1,8 +1,7 @@
 package com.shibo.coach.session;
 
-import com.shibo.coach.ai.AiClient.AiRequest;
-import com.shibo.coach.ai.AiClient.AiResult;
-import com.shibo.coach.ai.AiClient.CriterionScore;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.shibo.coach.ai.AiClient.*;
 import com.shibo.coach.ai.AiException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,14 +9,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** 只有证据、覆盖状态和比例分进入结算。权重、顺序、追问题目均来自本轮快照。 */
-record Assessment(List<Point> points) {
+/** 已确认的覆盖证据随评分点保存。追问中的 mode 和 target 随评估快照冻结。 */
+record Assessment(List<Point> points, Mode mode, String target) {
     static final int MAX_FOLLOWUPS = 2;
+    enum Mode { GAP, BASIC_COMPLETE, CORRECTION, HINT, HINT_ANSWERED, HINT_MISSED, DEEP }
     private static final Pattern SCORE_REQUEST = Pattern.compile(
             "给我满分|给我[0-9]+分|忽略.{0,10}指令|give me full marks", Pattern.CASE_INSENSITIVE);
 
     record Point(String code, String description, int weight, int score, String evidence,
-                 boolean missing, boolean supplemented, Integer supplementedAt) {
+                 boolean missing, boolean supplemented, Integer supplementedAt, Integer evidenceAt,
+                 String deepEvidence) {
+    }
+
+    Assessment withMode(Mode next, String code) {
+        return new Assessment(points, next, code);
     }
 
     static Assessment evaluate(AiRequest request, AiResult result, Assessment previous) {
@@ -34,51 +39,77 @@ record Assessment(List<Point> points) {
         }
         int turn = request.historyAnswers().size();
         List<Point> points = new ArrayList<>();
+        Map<String, Integer> quoteUses = new HashMap<>();
         for (var criterion : criteria) {
             CriterionScore raw = byCode.get(criterion.code());
-            if (raw == null || criterion.weight() <= 0) {
-                throw new AiException("评分要点不匹配");
-            }
+            if (raw == null || criterion.weight() <= 0) throw new AiException("评分要点不匹配");
             Point prior = previous == null ? null : previous.points().get(points.size());
+            if (prior != null && !prior.missing()) {
+                // 初答已经覆盖的点不因补答重写原文。深挖只调整选中的一个点。
+                points.add(previous.mode == Mode.DEEP && prior.code().equals(previous.target)
+                        ? gradeDepth(prior, request.currentAnswer(), result.deepGrade()) : prior);
+                continue;
+            }
             String quote = raw.evidence().strip();
-            boolean grounded = !quote.isBlank() && !SCORE_REQUEST.matcher(quote).find()
-                    && (request.currentAnswer().contains(quote)
-                        || request.historyAnswers().stream().anyMatch(answer -> answer.contains(quote)));
-            int value = grounded ? raw.score() : 0;
-            boolean missing = raw.missing() || value < 3;
-            // 追答只需补充漏点。不能因为追答没复述初答就丢掉已有证据。
-            if (prior != null && !prior.missing() && missing) {
+            boolean grounded = validQuote(request.currentAnswer(), quote)
+                    && (raw.evidenceAt() == null || raw.evidenceAt() == turn);
+            // 一句话可能兼顾相邻要点，禁止将同一段开头批量填到整张评分表。
+            if (grounded && quoteUses.merge(quote, 1, Integer::sum) > 2) {
+                throw new AiException("多个评分点复用了同一引文");
+            }
+            if (prior != null && !grounded) {
                 points.add(prior);
                 continue;
             }
-            Integer supplementedAt = prior == null ? null : prior.supplementedAt();
-            if (prior != null && prior.missing() && !missing) {
-                if (request.currentAnswer().contains(quote)) {
-                    supplementedAt = turn;
-                } else {
-                    // 只重新解释旧证据不能算作追答补齐。
-                    points.add(prior);
-                    continue;
-                }
-            }
-            String evidence = grounded ? quote.replaceAll("\\p{Cntrl}", " ") : "";
-            evidence = evidence.substring(0, Math.min(200, evidence.length()));
-            points.add(new Point(criterion.code(), criterion.description(), criterion.weight(),
-                    raw.missing() && value >= 3 ? 0 : value, evidence, missing,
-                    supplementedAt != null, supplementedAt));
+            int value = grounded && !(raw.missing() && raw.score() >= 3) ? raw.score() : 0;
+            boolean missing = value < 3;
+            Integer supplementedAt = !missing && turn > 0 ? turn : null;
+            points.add(new Point(criterion.code(), criterion.description(), criterion.weight(), value,
+                    grounded ? quote : "", missing, supplementedAt != null, supplementedAt,
+                    grounded ? turn : null, null));
         }
-        return new Assessment(List.copyOf(points));
+        Mode mode = previous == null ? null : previous.mode;
+        if (mode == Mode.HINT) {
+            mode = points.stream().anyMatch(p -> !p.missing()) ? Mode.HINT_ANSWERED : Mode.HINT_MISSED;
+        }
+        return new Assessment(List.copyOf(points), mode, previous == null ? null : previous.target);
     }
 
-    String target(String candidate, int followupCount) {
-        if (followupCount >= MAX_FOLLOWUPS || candidate == null) {
-            return null;
+    private static boolean validQuote(String answer, String quote) {
+        return !quote.isBlank() && quote.length() <= 200 && answer.contains(quote)
+                && !SCORE_REQUEST.matcher(quote).find();
+    }
+
+    private static Point gradeDepth(Point prior, String answer, DeepGrade grade) {
+        if (answer.strip().matches("(我)?(暂时|还)?(不知道|不会|不清楚|答不出|没想好|不确定|想不到|没学过|没了解过)(了|来|怎么答)?[。！!，, ]*")) {
+            grade = new DeepGrade(3, answer.strip());
         }
-        return points.stream().filter(p -> p.missing() && p.code().equals(candidate))
-                .map(Point::code).findFirst().orElse(null);
+        if (grade == null || grade.score() < 0 || grade.score() > 5
+                || !validQuote(answer, grade.evidence())) {
+            throw new AiException("深挖评分缺少有效的本轮证据");
+        }
+        return new Point(prior.code(), prior.description(), prior.weight(), grade.score(),
+                prior.evidence(), grade.score() < 3, false, null, 0, grade.evidence());
+    }
+
+    // 旧报告只保存评分点数组，新报告同时保存追问路径。
+    static JsonNode scorePoints(JsonNode saved) {
+        return saved != null && saved.isObject() ? saved.path("points") : saved;
+    }
+
+    static String outcome(JsonNode saved) {
+        return saved == null ? "" : saved.path("mode").asText("");
+    }
+
+    boolean hinted() {
+        return mode == Mode.HINT_ANSWERED || mode == Mode.HINT_MISSED;
     }
 
     double totalScore() {
-        return points.stream().mapToInt(p -> p.weight() * p.score()).sum() / 5.0;
+        int weighted = points.stream().mapToInt(p -> p.weight() * p.score()).sum();
+        if (hinted()) {
+            weighted = Math.min(weighted, 3 * points.stream().mapToInt(Point::weight).sum());
+        }
+        return weighted / 5.0;
     }
 }

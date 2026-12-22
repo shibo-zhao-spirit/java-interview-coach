@@ -15,6 +15,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -133,6 +135,35 @@ class MistakeBookFlowTest {
         assertThat(submit(round, "degraded-score", null)).contains("event: degraded", "参考答案")
                 .doesNotContain("event: score");
         assertThat(item(user, unavailable)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hintPathAlwaysEntersMistakesAndCapsEvenPerfectRecovery(boolean recovered) throws Exception {
+        var user = register();
+        UUID question = seed();
+        db.update("UPDATE questions SET prompt='final 的作用是什么？' WHERE id=?", question);
+        var round = open(user, question);
+        var missed = new AiClient.AiResult(List.of(new AiClient.CriterionScore("light", 0, "", true),
+                new AiClient.CriterionScore("heavy", 0, "", true)), 100, 10, 5, true, null);
+        when(ai.evaluate(any(), any())).thenReturn(missed, recovered ? result(5, 5, null) : missed);
+        assertThat(submit(round, "initial", null)).contains("event: followup", "提示", "被修饰的对象")
+                .doesNotContain("细节", "重点", "参考答案");
+        assertThat(item(user, question)).isEmpty();
+        var followup = json.readTree(mvc.perform(get(round.route()).cookie(round.cookie())).andReturn()
+                .getResponse().getContentAsByteArray()).at("/currentQuestion/activeInteractionId").asText();
+        var outcome = recovered ? "HINT_ANSWERED" : "HINT_MISSED";
+        assertThat(submit(round, "final", followup)).contains("event: score", outcome).doesNotContain("event: followup");
+        assertThat(submit(round, "final", followup)).contains(outcome);
+        assertThat(item(user, question)).singleElement().satisfies(row ->
+                assertThat(row.latest()).isEqualTo(recovered ? 60 : 0));
+        mvc.perform(post(round.answerRoute().replace("/answers", "/next")).cookie(round.cookie()))
+                .andExpect(status().isOk());
+        var report = json.readTree(mvc.perform(get(round.route() + "/report").cookie(round.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(report.at("/questions/0/result/outcome").asText()).isEqualTo(outcome);
+        assertThat(report.path("totalScore").asDouble()).isEqualTo(recovered ? 60 : 0);
+        verify(ai, times(2)).evaluate(any(), any());
     }
 
     @Test

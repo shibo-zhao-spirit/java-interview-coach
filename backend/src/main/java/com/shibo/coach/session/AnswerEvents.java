@@ -1,5 +1,6 @@
 package com.shibo.coach.session;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.entity.QuestionFollowup;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
@@ -39,9 +40,10 @@ final class AnswerEvents {
         done("FOLLOW_UP");
     }
 
-    void score(QuestionSnapshot snapshot, double total, Object points) {
+    void score(QuestionSnapshot snapshot, double total, JsonNode saved) {
         send("score", Map.of("scoreStatus", "SCORED", "totalScore", total, "maxScore", snapshot.maxScore(),
-                "criteria", points, "referenceAnswer", snapshot.referenceAnswer(),
+                "criteria", Assessment.scorePoints(saved), "outcome", Assessment.outcome(saved),
+                "referenceAnswer", snapshot.referenceAnswer(),
                 "oralSummary", snapshot.oralSummary()));
         done("SCORED");
     }

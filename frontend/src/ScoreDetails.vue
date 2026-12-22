@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import type { Result } from './practice'
 defineProps<{ result: Result, expanded?: boolean }>()
+const outcomes: Record<string, string> = {
+  BASIC_COMPLETE: '基础题，无需追问',
+  CORRECTION: '基础题，已引导纠正一次',
+  HINT_ANSWERED: '提示后答出，本题得分上限为满分的 60%',
+  HINT_MISSED: '提示后仍未答出',
+  DEEP: '深挖追问已计入对应评分点'
+}
 const reasons: Record<string, string> = {
   AI_BUDGET_EXCEEDED: '今日 AI 额度不足。',
   AI_TIMEOUT: '评分超时。',
@@ -20,6 +27,7 @@ const reasons: Record<string, string> = {
         <h3>{{ result.mock ? '模拟评分' : '本题得分' }}</h3>
         <span><b>{{ result.totalScore }}</b> / {{ result.maxScore }}</span>
       </div>
+      <p v-if="result.outcome && outcomes[result.outcome]">{{ outcomes[result.outcome] }}</p>
       <ul class="points">
         <li v-for="point in result.score" :key="point.code">
           <div class="point">
@@ -31,7 +39,11 @@ const reasons: Record<string, string> = {
             </div>
             <small>权重 {{ point.weight }} · {{ point.score }}/5</small>
           </div>
-          <p v-if="point.evidence" class="evidence">“{{ point.evidence }}”</p>
+          <p v-if="point.evidence" class="evidence">
+            {{ (point.evidenceAt ?? point.supplementedAt) ? '第 ' + (point.evidenceAt ?? point.supplementedAt) + ' 次追答' : '初答' }}
+            “{{ point.evidence }}”
+          </p>
+          <p v-if="point.deepEvidence" class="evidence">深挖追答 “{{ point.deepEvidence }}”</p>
         </li>
       </ul>
     </template>

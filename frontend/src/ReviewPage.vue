@@ -106,7 +106,7 @@ onBeforeUnmount(() => { disposed = true })
       <button class="primary" @click="emit('login')">登录或注册 <Icon name="arrow" /></button>
     </div>
     <template v-else>
-      <p class="hint">{{ history ? '按结算时间从近到远排列。' : '单题得分低于满分的 60% 时，自动加入错题本。' }}</p>
+      <p class="hint">{{ history ? '按结算时间从近到远排列。' : '单题得分低于满分的 60%，或基础题需要方向提示时，自动加入错题本。' }}</p>
       <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
       <p v-if="error" role="alert" class="notice">{{ error }}</p>
       <ul>

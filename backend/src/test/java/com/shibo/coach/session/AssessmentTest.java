@@ -70,9 +70,6 @@ class AssessmentTest {
         var reclassified = Assessment.evaluate(retry, result(new CriterionScore("first", 0, "", true),
                 new CriterionScore("second", 5, "哈希定位", false)), initial);
         assertThat(reclassified).isEqualTo(initial);
-        assertThat(reclassified.target("first", 1)).isNull();
-        assertThat(reclassified.target("second", 1)).isEqualTo("second");
-        assertThat(reclassified.target("second", 2)).isNull();
         assertThat(reclassified.totalScore()).isEqualTo(1.6);
     }
 }

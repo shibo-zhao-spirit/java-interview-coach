@@ -200,17 +200,23 @@ function submit() {
     const fresh = await api<Session>('sessions/' + view.id)
     await display(fresh)
     const current = fresh.currentQuestion
+    if (current?.id === q.id && current.status === 'SCORED'
+        && ['BASIC_COMPLETE', 'HINT_MISSED'].includes(current.result?.outcome || '')) {
+      await advance(view.id, q.id)
+      return
+    }
     if (current?.id === q.id && current.status === q.status && current.answers.length === q.answers.length) {
       throw failure || new Error('回答尚未收到，请重试。')
     }
   })
 }
 
+async function advance(sessionId: string, questionId: string) {
+  await display(await post<Session>('sessions/' + sessionId + '/questions/' + questionId + '/next'))
+}
+
 function next() {
-  return run(async () => {
-    const url = 'sessions/' + session.value!.id + '/questions/' + question.value!.id + '/next'
-    await display(await post<Session>(url))
-  })
+  return run(() => advance(session.value!.id, question.value!.id))
 }
 
 function reconnect() {

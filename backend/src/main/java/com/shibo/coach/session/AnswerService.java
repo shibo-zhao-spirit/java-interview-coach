@@ -168,23 +168,31 @@ public class AnswerService {
         SessionQuestion q = prepared.question();
         var criteria = snapshot.criteria().stream().map(c -> new AiClient.Criterion(
                 c.code(), c.description(), c.weight(), c.ambiguityHint())).toList();
+        Assessment previous = q.getAssessmentJson() == null ? null
+                : json.readValue(q.getAssessmentJson(), Assessment.class);
+        String deepTarget = previous != null && previous.mode() == Assessment.Mode.DEEP ? previous.target() : null;
         var request = new AiClient.AiRequest(q.getSessionId(), q.getId(), prepared.interactionId(),
                 snapshot.prompt(), criteria,
                 prepared.history().stream().map(AnswerSubmission::getAnswerText).toList(),
                 prepared.followups().stream().map(QuestionFollowup::getPrompt).toList(),
                 prepared.answer().getAnswerText(), snapshot.referenceAnswer(), snapshot.oralSummary(),
-                snapshot.maxScore());
+                snapshot.maxScore(), deepTarget);
         var evaluation = ai.evaluate(request, writer::token);
         if (evaluation.isEmpty()) {
             degrade(q, snapshot, writer, "AI_BUDGET_EXCEEDED");
             return;
         }
         var response = evaluation.get();
-        Assessment previous = q.getAssessmentJson() == null ? null
-                : json.readValue(q.getAssessmentJson(), Assessment.class);
-        Assessment assessment = Assessment.evaluate(request, response.result(), previous);
-        String target = assessment.target(response.result().followupCode(), q.getFollowUpCount());
-        boolean ask = target != null && !response.exhausted();
+        String lastCode = prepared.followups().isEmpty() ? null
+                : json.readTree(prepared.followups().getLast().getTargetCriteriaJson()).path(0).asText();
+        var decision = FollowupPolicy.decide(snapshot, request, response.result(),
+                Assessment.evaluate(request, response.result(), previous), lastCode);
+        Assessment assessment = decision.assessment();
+        boolean ask = decision.prompt() != null && !response.exhausted();
+        if (!ask && decision.prompt() != null && assessment.mode() != Assessment.Mode.GAP) {
+            degrade(q, snapshot, writer, "AI_BUDGET_EXCEEDED");
+            return;
+        }
         if ("ASSESSING".equals(q.getProcessingPhase())) {
             String phase = ask ? "GENERATING_FOLLOW_UP" : "SCORING";
             if (questions.finishAssessment(q.getId(), q.getAnswerVersion(), phase) != 1) {
@@ -194,15 +202,7 @@ public class AnswerService {
             writer.processing(phase);
         }
         if (ask) {
-            // 同一处仍没讲清，第二次继续问这一处。补齐后才允许追问另一个漏点。
-            if (!prepared.followups().isEmpty()) {
-                String priorCode = json.readTree(prepared.followups().getLast().getTargetCriteriaJson())
-                        .path(0).asText();
-                if (assessment.target(priorCode, q.getFollowUpCount()) != null) {
-                    target = priorCode;
-                }
-            }
-            QuestionFollowup next = followup(q, snapshot, target);
+            QuestionFollowup next = followup(q, assessment.target(), decision.prompt());
             if (publish(q, next, json.writeValueAsString(assessment))) {
                 writer.followup(next);
             } else {
@@ -211,28 +211,23 @@ public class AnswerService {
             return;
         }
         double total = assessment.totalScore();
-        String scoreJson = json.writeValueAsString(assessment.points());
+        String scoreJson = json.writeValueAsString(assessment);
         boolean scored = Boolean.TRUE.equals(transactions.execute(tx -> {
             if (questions.settleScored(q.getId(), q.getAnswerVersion(), total, scoreJson) != 1) {
                 return false;
             }
-            mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, snapshot.maxScore());
+            mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, snapshot.maxScore(),
+                    assessment.hinted());
             return true;
         }));
         if (scored) {
-            writer.score(snapshot, total, assessment.points());
+            writer.score(snapshot, total, json.readTree(scoreJson));
         } else {
             lostProcessing(sameProcessingVersion(q), snapshot, writer);
         }
     }
 
-    private QuestionFollowup followup(SessionQuestion q, QuestionSnapshot snapshot, String target)
-            throws IOException {
-        var criterion = snapshot.criteria().stream().filter(c -> target.equals(c.code())).findFirst().orElseThrow();
-        String prompt = criterion.followupPrompt();
-        if (prompt == null || prompt.isBlank()) {
-            prompt = "请结合原题补充说明「" + criterion.description() + "」。";
-        }
+    private QuestionFollowup followup(SessionQuestion q, String target, String prompt) throws IOException {
         QuestionFollowup next = new QuestionFollowup();
         next.setId(UUID.randomUUID());
         next.setSessionQuestionId(q.getId());

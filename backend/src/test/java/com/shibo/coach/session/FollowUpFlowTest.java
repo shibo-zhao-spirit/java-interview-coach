@@ -95,15 +95,23 @@ class FollowUpFlowTest {
     }
 
     @Test
-    void completeAnswerSkipsFollowupAndIgnoresModelTotal() throws Exception {
-        String stream = submit("full", "哈希定位，链表解决冲突");
-        assertThat(stream).contains("SCORING", "event: score", "event: done")
-                .doesNotContain("GENERATING_FOLLOW_UP", "event: followup");
+    void highScoreUsesGeneratedProbeOnceAndIgnoresModelTotal() throws Exception {
+        doAnswer(call -> {
+            AiRequest request = call.getArgument(0);
+            var criteria = assess(request).criteria();
+            return new AiResult(criteria, 999, 10, 5, false, null, AiClient.QuestionKind.MECHANISM,
+                    new AiClient.Probe("bucket", "桶定位时为何可以使用位运算？"),
+                    request.deepTarget() == null ? null : new AiClient.DeepGrade(5, "容量为二的幂"));
+        }).when(ai).evaluate(any(), any());
+        assertThat(submit("full", "哈希定位，链表解决冲突")).contains("event: followup", "桶定位时为何可以使用位运算？");
+        assertThat(submit("depth", "容量为二的幂")).contains("SCORING", "event: score", "event: done")
+                .doesNotContain("event: followup");
         JsonNode state = current();
-        assertThat(state.get("followups")).isEmpty();
+        assertThat(state.get("followups")).hasSize(1);
         assertThat(state.at("/result/totalScore").asDouble()).isEqualTo(4.6);
-        assertThat(state.at("/result/score/0/code").asText()).isEqualTo("bucket");
-        verify(ai).evaluate(any(), any());
+        assertThat(state.at("/result/score/0/evidence").asText()).isEqualTo("哈希定位");
+        assertThat(state.at("/result/score/0/deepEvidence").asText()).isEqualTo("容量为二的幂");
+        verify(ai, times(2)).evaluate(any(), any());
     }
 
     @Test
@@ -131,9 +139,9 @@ class FollowUpFlowTest {
 
     @Test
     void twoUnansweredFollowupsStopWithMissingPoint() throws Exception {
-        submit("initial", "哈希定位");
+        assertThat(submit("initial", "暂时想不到")).contains("桶定位");
         String firstId = current().get("activeInteractionId").asText();
-        assertThat(submit("one", "不知道", firstId)).contains("event: followup");
+        assertThat(submit("one", "不知道", firstId)).contains("event: followup", "冲突处理").doesNotContain("桶定位");
         String secondId = current().get("activeInteractionId").asText();
         assertThat(secondId).isNotEqualTo(firstId);
         assertThat(submit("two", "不知道", secondId)).contains("SCORING", "event: score")
@@ -141,7 +149,7 @@ class FollowUpFlowTest {
         JsonNode state = current();
         assertThat(state.get("followups")).hasSize(2);
         assertThat(state.get("answers")).hasSize(3);
-        assertThat(state.at("/result/totalScore").asDouble()).isEqualTo(3);
+        assertThat(state.at("/result/totalScore").asDouble()).isZero();
         assertThat(state.at("/result/score/1/missing").asBoolean()).isTrue();
         assertThat(state.at("/result/score/1/description").asText()).isEqualTo("冲突处理");
         mvc.perform(post(question + "/answers").cookie(guest).header("Idempotency-Key", "third")
@@ -220,34 +228,34 @@ class FollowUpFlowTest {
     }
 
     @Test
-    void vaguePointNeedsClarificationAndCanBeCompletedOnSecondFollowup() throws Exception {
+    void aSingleVaguePointIsNeverAskedTwice() throws Exception {
         doReturn(new AiResult(List.of(new CriterionScore("bucket", 5, "哈希定位", false),
                         new CriterionScore("collision", 2, "冲突", false)), 100, 10, 5, true, "collision"))
                 .doAnswer(call -> assess(call.getArgument(0))).when(ai).evaluate(any(), any());
         assertThat(submit("vague", "哈希定位，有冲突")).contains("event: followup", "冲突处理");
-        assertThat(submit("one", "暂时不确定")).contains("event: followup");
-        assertThat(submit("two", "链表")).contains("event: score");
-        assertThat(current().at("/result/score/1/supplementedAt").asInt()).isEqualTo(2);
+        assertThat(submit("one", "暂时不确定")).contains("event: score").doesNotContain("event: followup");
+        assertThat(current().at("/result/score/1/missing").asBoolean()).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"bucket", "unknown", ""})
-    void invalidFollowupTargetFallsBackToTheValidatedScore(String candidate) throws Exception {
+    void invalidFollowupTargetFallsBackToActualGap(String candidate) throws Exception {
         doReturn(new AiResult(List.of(new CriterionScore("bucket", 5, "哈希定位", false),
                 new CriterionScore("collision", 0, "", true)), 100, 10, 5, true, candidate))
                 .when(ai).evaluate(any(), any());
-        assertThat(submit("initial", "哈希定位")).contains("event: score").doesNotContain("event: followup");
+        assertThat(submit("initial", "哈希定位")).contains("event: followup", "冲突处理").doesNotContain("桶定位");
+        assertThat(submit("reply", "不知道")).contains("event: score");
         assertThat(current().at("/result/totalScore").asDouble()).isEqualTo(3);
     }
 
     @Test
-    void unresolvedFirstGapKeepsSecondPromptOnTopicAndRejectsStaleReply() throws Exception {
+    void unresolvedFirstGapMovesToAnotherGapAndRejectsStaleReply() throws Exception {
         submit("initial", "暂时想不到");
         String first = current().get("activeInteractionId").asText();
         doReturn(new AiResult(List.of(new CriterionScore("bucket", 0, "", true),
                 new CriterionScore("collision", 0, "", true)), 0, 10, 5, true, "collision"))
                 .when(ai).evaluate(any(), any());
-        assertThat(submit("one", "不知道", first)).contains("桶定位").doesNotContain("冲突处理");
+        assertThat(submit("one", "不知道", first)).contains("冲突处理").doesNotContain("桶定位");
         mvc.perform(post(question + "/answers").cookie(guest).header("Idempotency-Key", "stale")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("answerText", "迟到的回答", "followupId", first))))

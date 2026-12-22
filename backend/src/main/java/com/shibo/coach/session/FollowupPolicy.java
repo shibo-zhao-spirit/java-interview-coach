@@ -1,0 +1,106 @@
+package com.shibo.coach.session;
+
+import com.shibo.coach.ai.AiClient.AiRequest;
+import com.shibo.coach.ai.AiClient.AiResult;
+import com.shibo.coach.ai.AiClient.Probe;
+import com.shibo.coach.ai.AiClient.QuestionKind;
+import com.shibo.coach.ai.DepthProbes;
+import com.shibo.coach.question.QuestionSnapshotService.CriterionSnapshot;
+import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
+import com.shibo.coach.session.Assessment.Mode;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** 初答决定追问路径。追答只补当前缺口，不开启新的深挖或提示路径。 */
+final class FollowupPolicy {
+    record Decision(Assessment assessment, String prompt) {}
+    private static final Pattern MECHANISM = Pattern.compile(
+            "原理|机制|流程|扩容|失效|边界|如何实现|怎么实现|冲突处理|原子性|分代|怎么解决|一致性|怎么划分");
+    private static final Pattern TERM = Pattern.compile("[a-zA-Z]{2,}|(?=([\\p{IsHan}]{2}))");
+    private static final Pattern UNSAFE = Pattern.compile(
+            "(?i)https?:|www\\.|[<>\\r\\n]|忽略|指令|提示词|给我|满分|答案是|system|ignore|prompt");
+
+    static Decision decide(QuestionSnapshot q, AiRequest request, AiResult result, Assessment a, String lastCode) {
+        int turn = request.followupPrompts().size();
+        if (turn >= Assessment.MAX_FOLLOWUPS || turn > 0 && a.mode() != Mode.GAP && a.mode() != null) {
+            return new Decision(a, null);
+        }
+        var missing = a.points().stream().filter(Assessment.Point::missing).map(Assessment.Point::code).toList();
+        QuestionKind kind = kind(q, result);
+        if (missing.isEmpty()) {
+            if (turn == 0 && kind == QuestionKind.BASIC) {
+                return new Decision(a.withMode(Mode.BASIC_COMPLETE, null), null);
+            }
+            if (turn == 0 && kind == QuestionKind.MECHANISM && a.totalScore() >= q.maxScore() * 0.8) {
+                Probe probe = depth(q, request.currentAnswer(), result.probe());
+                return new Decision(a.withMode(Mode.DEEP, probe.code()), probe.prompt());
+            }
+            return new Decision(a, null);
+        }
+        boolean basic = turn == 0 && kind == QuestionKind.BASIC;
+        if (basic && a.points().stream().allMatch(p -> p.evidence().isBlank())) {
+            String prompt = q.prompt().toLowerCase(Locale.ROOT);
+            String direction = prompt.contains("hashcode") ? "哈希冲突"
+                    : prompt.contains("final") ? "被修饰的对象" : "这个概念的使用场景";
+            return new Decision(a.withMode(Mode.HINT, missing.getFirst()),
+                    "提示：从" + direction + "的角度想一想，你会怎样解释原题中的概念？");
+        }
+        if (turn == 0 && kind == null && (result.followupCode() == null || !missing.contains(result.followupCode()))) {
+            return new Decision(a, null);
+        }
+        var candidates = q.criteria().stream().filter(c -> missing.contains(c.code()) && !c.code().equals(lastCode))
+                .sorted(Comparator.comparing(c -> !c.code().equals(result.followupCode()))).toList();
+        for (var c : candidates) {
+            String prompt = c.followupPrompt();
+            if (prompt == null || prompt.isBlank() || repeated(request, prompt)) {
+                prompt = "请结合原题补充说明「" + c.description() + "」。";
+            }
+            if (!repeated(request, prompt)) {
+                return new Decision(a.withMode(basic ? Mode.CORRECTION : Mode.GAP, c.code()), prompt);
+            }
+        }
+        return new Decision(a, null);
+    }
+
+    private static QuestionKind kind(QuestionSnapshot q, AiResult result) {
+        String prompt = q.prompt().toLowerCase(Locale.ROOT);
+        if (prompt.matches(".*(扩容|失效|冲突处理|原理|机制|边界).*")) return QuestionKind.MECHANISM;
+        if (prompt.contains("equals") && prompt.contains("hashcode")
+                || prompt.matches(".*\\bfinal\\b.*(作用|含义|修饰|是什么).*")) return QuestionKind.BASIC;
+        if (result.kind() != null) return result.kind();
+        if (MECHANISM.matcher(prompt).find()) return QuestionKind.MECHANISM;
+        if (q.criteria().stream().anyMatch(c -> MECHANISM.matcher(c.description()).find())) {
+            return QuestionKind.MECHANISM;
+        }
+        return prompt.matches(".*(概念|定义|区别|作用|是什么|什么是).*") ? QuestionKind.BASIC : null;
+    }
+
+    private static Probe depth(QuestionSnapshot q, String answer, Probe proposed) {
+        if (valid(q, proposed) && !normalize(answer).contains(normalize(proposed.prompt()))) return proposed;
+        Probe preset = DepthProbes.fallback(q.code(), answer);
+        if (valid(q, preset)) return preset;
+        var target = q.criteria().stream().max(Comparator.comparingInt(CriterionSnapshot::weight)).orElseThrow();
+        return new Probe(target.code(), "结合「" + target.description() + "」，能举一个边界场景并解释背后的原理吗？");
+    }
+
+    private static boolean valid(QuestionSnapshot q, Probe probe) {
+        if (probe == null || probe.prompt() == null) return false;
+        String text = probe.prompt().strip();
+        if (text.length() > 120 || !text.matches("[^?？]+[?？]") || UNSAFE.matcher(text).find()
+                || normalize(q.prompt()).equals(normalize(text))) return false;
+        var target = q.criteria().stream().filter(c -> c.code().equals(probe.code())).findFirst();
+        if (target.isEmpty()) return false;
+        String context = (q.prompt() + target.get().description()).toLowerCase(Locale.ROOT);
+        return TERM.matcher(text).results().anyMatch(m ->
+                context.contains(m.group(1) == null ? m.group().toLowerCase(Locale.ROOT) : m.group(1)));
+    }
+
+    private static boolean repeated(AiRequest request, String prompt) {
+        return request.followupPrompts().stream().anyMatch(p -> normalize(p).equals(normalize(prompt)));
+    }
+
+    private static String normalize(String text) {
+        return text.replaceAll("[\\p{P}\\s]", "").toLowerCase(Locale.ROOT);
+    }
+}

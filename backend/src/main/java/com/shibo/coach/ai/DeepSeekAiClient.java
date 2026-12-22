@@ -176,11 +176,28 @@ public class DeepSeekAiClient implements AiClient {
             if (!evidenceNode.isTextual() || !missingNode.isBoolean()) {
                 throw new AiException("AI response contains an invalid criterion");
             }
-            scores.add(new CriterionScore(code, scoreNode.intValue(), evidenceNode.asText(), missingNode.asBoolean()));
+            var source = node.path("evidenceAt");
+            if (!source.isMissingNode() && !source.isNull() && !source.isInt()) {
+                throw new AiException("Invalid evidence turn");
+            }
+            scores.add(new CriterionScore(code, scoreNode.intValue(), evidenceNode.asText(), missingNode.asBoolean(),
+                    source.isInt() ? source.intValue() : null));
         }
         JsonNode target = result.path("followupCode");
+        var kind = switch (result.path("kind").asText()) {
+            case "BASIC" -> QuestionKind.BASIC;
+            case "MECHANISM" -> QuestionKind.MECHANISM;
+            default -> null;
+        };
+        var candidate = result.path("probe");
+        var probe = candidate.path("code").isTextual() && candidate.path("prompt").isTextual()
+                ? new Probe(candidate.get("code").asText(), candidate.get("prompt").asText()) : null;
+        var grade = result.path("deepGrade");
+        var deepGrade = grade.path("score").isInt() && grade.path("evidence").isTextual()
+                ? new DeepGrade(grade.get("score").intValue(), grade.get("evidence").asText()) : null;
         return new AiResult(List.copyOf(scores), result.path("totalScore").asDouble(),
-                promptTokens, completionTokens, false, target.isTextual() ? target.textValue() : null);
+                promptTokens, completionTokens, false, target.isTextual() ? target.textValue() : null,
+                kind, probe, deepGrade);
     }
 
     private JsonNode parseResponse(String response) {

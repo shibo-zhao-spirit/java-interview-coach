@@ -33,6 +33,7 @@ interface Original {
 }
 
 export interface Result {
+  outcome?: string
   mock: boolean
   scoreStatus: 'SCORED' | 'DEGRADED'
   totalScore: number | null
@@ -46,6 +47,8 @@ export interface Result {
     weight: number
     score: number
     evidence: string
+    evidenceAt?: number | null
+    deepEvidence?: string | null
     missing: boolean
     supplementedAt: number | null
   }[]
@@ -184,7 +187,7 @@ export type AnswerUpdate =
 
 type AnswerEvent = { sessionId: string, sessionQuestionId: string, mock: boolean } & (
   | Exclude<AnswerUpdate, { type: 'result' }>
-  | { type: 'score', totalScore: number, maxScore: number, criteria: NonNullable<Result['score']>,
+  | { type: 'score', outcome?: string, totalScore: number, maxScore: number, criteria: NonNullable<Result['score']>,
       referenceAnswer: string, oralSummary: string }
   | { type: 'degraded', code: string, referenceAnswer: string, oralSummary: string }
   | { type: 'done' | 'error' }
@@ -234,7 +237,7 @@ export async function sendAnswer(session: Session, text: string, update: (value:
               oralSummary: event.oralSummary,
               ...(event.type === 'score'
                 ? { scoreStatus: 'SCORED', totalScore: event.totalScore, maxScore: event.maxScore,
-                    score: event.criteria, degradedCode: null }
+                    score: event.criteria, degradedCode: null, ...(event.outcome && { outcome: event.outcome }) }
                 : { scoreStatus: 'DEGRADED', totalScore: null, maxScore: null,
                     score: null, degradedCode: event.code })
             } })

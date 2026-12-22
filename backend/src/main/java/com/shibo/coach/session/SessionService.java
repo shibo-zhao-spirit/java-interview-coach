@@ -415,8 +415,10 @@ public class SessionService {
         if (!Set.of("SCORED", "DEGRADED").contains(q.getStatus())) {
             return null;
         }
-        return new ResultView(q.getScoreStatus(), q.getTotalScore(), q.getMaxScore(), readJson(q.getScoreJson()),
-                text(snapshot, "referenceAnswer"), text(snapshot, "oralSummary"), q.isMock(), q.getDegradedCode());
+        JsonNode saved = readJson(q.getScoreJson());
+        return new ResultView(q.getScoreStatus(), q.getTotalScore(), q.getMaxScore(), Assessment.scorePoints(saved),
+                text(snapshot, "referenceAnswer"), text(snapshot, "oralSummary"), q.isMock(), q.getDegradedCode(),
+                Assessment.outcome(saved));
     }
 
     PracticeSession loadOwned(UUID sessionId, UUID userId, String guestToken) {

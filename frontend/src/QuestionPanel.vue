@@ -87,7 +87,7 @@ watch([() => timeline.value.length, () => !!result.value, waiting], showLatest, 
     <div v-if="timeline.length || result || waiting" ref="thread" class="thread" role="region"
       aria-label="答题记录与评分" tabindex="0">
       <div v-for="entry in timeline" :key="entry.order" :class="entry.order % 2 ? 'followup' : 'answer'">
-        <strong v-if="entry.order % 2">追问 {{ (entry.order + 1) / 2 }} / 2</strong>
+        <strong v-if="entry.order % 2">追问 {{ (entry.order + 1) / 2 }}</strong>
         <strong v-else>{{ entry.order ? '我的补充' : '我的初答' }}</strong>
         <p>{{ entry.text }}</p>
       </div>

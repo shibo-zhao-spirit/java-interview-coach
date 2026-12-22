@@ -50,14 +50,14 @@ test('同一交互使用相同幂等键，两次相同追答按追问 ID 区分'
 })
 
 test('评分直接展示后端总分与要点，忽略错误终态后的内容', async t => {
-  const criteria = [{ code: 'flow', weight: 3, score: 4, supplementedAt: 1 }]
-  const score = { type: 'score', criteria, totalScore: 2.4, maxScore: 3, referenceAnswer: '参考', oralSummary: '口述' }
+  const criteria = [{ code: 'flow', weight: 3, score: 4, supplementedAt: 1, evidenceAt: 1, evidence: '原话' }]
+  const score = { type: 'score', outcome: 'CORRECTION', criteria, totalScore: 2.4, maxScore: 3, referenceAnswer: '参考', oralSummary: '口述' }
   t.mock.method(globalThis, 'fetch', async () => stream(score, { type: 'error' }, score))
   const updates = []
   await submit(event => updates.push(event))
   assert.equal(updates.length, 1)
   assert.deepEqual(updates[0].result, {
-    mock: true, scoreStatus: 'SCORED', score: criteria, totalScore: 2.4, maxScore: 3,
+    mock: true, scoreStatus: 'SCORED', outcome: 'CORRECTION', score: criteria, totalScore: 2.4, maxScore: 3,
     degradedCode: null, referenceAnswer: '参考', oralSummary: '口述'
   })
 })

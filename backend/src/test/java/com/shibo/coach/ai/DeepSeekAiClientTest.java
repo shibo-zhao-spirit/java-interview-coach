@@ -61,6 +61,19 @@ class DeepSeekAiClientTest {
         assertThat(tokens).isEmpty();
     }
 
+    @Test
+    void parsesGeneratedProbeAndTurnSpecificEvidence() {
+        respond("""
+                {"kind":"MECHANISM","criteria":[{"code":"a","score":5,"missing":false,"evidence":"原话","evidenceAt":0}],
+                "probe":{"code":"a","prompt":"缓存更新失败后如何恢复？"},"deepGrade":{"score":4,"evidence":"补充原话"}}
+                """);
+        var result = client.evaluate(request, null);
+        assertThat(result.kind()).isEqualTo(AiClient.QuestionKind.MECHANISM);
+        assertThat(result.probe()).isEqualTo(new AiClient.Probe("a", "缓存更新失败后如何恢复？"));
+        assertThat(result.criteria().getFirst().evidenceAt()).isZero();
+        assertThat(result.deepGrade()).isEqualTo(new AiClient.DeepGrade(4, "补充原话"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "malformed", "{\"criteria\":[]} {}",
