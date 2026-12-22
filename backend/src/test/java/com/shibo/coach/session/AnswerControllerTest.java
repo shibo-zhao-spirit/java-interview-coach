@@ -155,6 +155,32 @@ class AnswerControllerTest {
     }
 
     @Test
+    void guestCanOnlyFollowUpOnceOnFirstQuestion() throws Exception {
+        String ip = uniqueIp();
+        var created = createGuestSession(ip, seedPublicQuestions(3));
+        String path = "/api/v1/sessions/" + created.sessionId();
+        var guest = created.guestCookie();
+        String id = created.sessionQuestionId();
+        for (int i = 0; i < 3; i++) {
+            String events = completeStream(postAnswer(ip, guest, created.sessionId(), id, "initial-" + i, "不知道"));
+            if (i == 0) {
+                assertTrue(events.contains("event: followup") && events.contains("\"maxFollowUps\":1"), events);
+                String replay = completeStream(postAnswer(ip, guest, created.sessionId(), id, "initial-0", "不知道"));
+                assertTrue(replay.contains("\"maxFollowUps\":1"), replay);
+                events = completeStream(postAnswer(ip, guest, created.sessionId(), id, "reply", "仍然不会"));
+            }
+            assertTrue(events.contains("event: score") && !events.contains("event: followup"), events);
+            var next = mockMvc.perform(post(path + "/questions/" + id + "/next").cookie(guest).with(remote(ip)))
+                    .andExpect(status().isOk()).andReturn();
+            id = json(next).at("/currentQuestion/id").asText();
+        }
+        mockMvc.perform(get(path + "/report").cookie(guest))
+                .andExpect(jsonPath("$.questions[0].followUpCount").value(1))
+                .andExpect(jsonPath("$.questions[1].followUpCount").value(0))
+                .andExpect(jsonPath("$.questions[2].followUpCount").value(0));
+    }
+
+    @Test
     void partiallyScoredRoundCountsOnlyRatedQuestionsAndShowsUnratedReference() throws Exception {
         String ip = uniqueIp();
         CreatedSession created = createGuestSession(ip, seedPublicQuestions(3));

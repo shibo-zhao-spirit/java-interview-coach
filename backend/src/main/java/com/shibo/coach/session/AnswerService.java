@@ -66,6 +66,10 @@ public class AnswerService {
     public record Prepared(SessionQuestion question, AnswerSubmission answer,
                            List<AnswerSubmission> history, List<QuestionFollowup> followups,
                            UUID userId, boolean replay) {
+        int maxFollowUps() {
+            return FollowupPolicy.limit(userId, question.getSortOrder());
+        }
+
         UUID interactionId() {
             return answer.getFollowupId() == null ? answer.getId() : answer.getFollowupId();
         }
@@ -116,7 +120,8 @@ public class AnswerService {
         answer.setSequenceNo(q.getFollowUpCount());
         answer.setFollowupId(initial ? null : q.getActiveInteractionId());
         answer.setCreatedAt(clock.instant());
-        String phase = q.getFollowUpCount() < Assessment.MAX_FOLLOWUPS ? "ASSESSING" : "SCORING";
+        String phase = q.getFollowUpCount() < FollowupPolicy.limit(session.getUserId(), q.getSortOrder())
+                ? "ASSESSING" : "SCORING";
         if (questions.markProcessing(q.getId(), q.getAnswerVersion(), phase,
                 properties.mockEnabled(), answer.getCreatedAt()) != 1) {
             throw notAnswerable();
@@ -185,8 +190,10 @@ public class AnswerService {
         var response = evaluation.get();
         String lastCode = prepared.followups().isEmpty() ? null
                 : json.readTree(prepared.followups().getLast().getTargetCriteriaJson()).path(0).asText();
-        var decision = FollowupPolicy.decide(snapshot, request, response.result(),
-                Assessment.evaluate(request, response.result(), previous), lastCode);
+        var evaluated = Assessment.evaluate(request, response.result(), previous);
+        var decision = q.getFollowUpCount() >= prepared.maxFollowUps()
+                ? new FollowupPolicy.Decision(evaluated, null)
+                : FollowupPolicy.decide(snapshot, request, response.result(), evaluated, lastCode);
         Assessment assessment = decision.assessment();
         boolean ask = decision.prompt() != null && !response.exhausted();
         if (!ask && decision.prompt() != null && assessment.mode() != Assessment.Mode.GAP) {

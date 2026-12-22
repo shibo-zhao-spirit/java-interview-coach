@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Workspace } from './practice'
+import { quotaNotice, type Workspace } from './practice'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ workspace: Workspace, busy: boolean, cooldown: number }>()
@@ -22,7 +22,8 @@ const supplement = computed(() => selected.value ? Math.max(count.value - select
     <div class="intro">
       <div>
         <h1>新建练习</h1>
-        <p>每题最多追问两次，完成本轮后可查看评分报告和参考答案。</p>
+        <p v-if="workspace.user">每天 {{ config.userSessionsPerDay }} 轮，每轮 {{ count }} 题。每题最多追问两次。</p>
+        <p v-else>游客每天 {{ config.guestSessionsPerDay }} 轮，每轮 {{ count }} 题。仅第一题可追问一次。</p>
       </div>
       <svg class="sketch" viewBox="0 0 152 90" fill="white" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -62,11 +63,11 @@ const supplement = computed(() => selected.value ? Math.max(count.value - select
     <div class="start-row">
       <div aria-live="polite">
         <strong>本轮 {{ count }} 题</strong>
-        <p v-if="!config.remainingSessionsToday">今日练习次数已用完，明天再来练习。</p>
+        <p v-if="!config.remainingSessionsToday">{{ quotaNotice(workspace) }}</p>
         <p v-else-if="cooldown">新建练习过于频繁，请在 {{ cooldown }} 秒后重试。</p>
         <p v-else-if="supplement">该分类有 {{ selected?.questionCount }} 题，将从其他公开题中补齐 {{ supplement }} 题。</p>
         <p v-else-if="!workspace.user">游客模式，<button type="button" class="link"
-          :disabled="busy" @click="$emit('account')">登录</button>后每轮可练 {{ config.userQuestionsPerSession }} 题。</p>
+          :disabled="busy" @click="$emit('account')">登录</button>后每天可练 {{ config.userSessionsPerDay }} 轮，每轮 {{ config.userQuestionsPerSession }} 题。</p>
         <p v-else>{{ category || '综合练习' }} · 每轮消耗 1 次练习机会</p>
       </div>
       <button v-if="!config.remainingSessionsToday && !workspace.user" type="button" class="primary"

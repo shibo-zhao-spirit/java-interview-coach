@@ -13,9 +13,9 @@ app:
   mock-enabled: true
   timezone: Asia/Shanghai
   guest-questions-per-session: 3
-  guest-sessions-per-day: 2
+  guest-sessions-per-day: 1
   user-questions-per-session: 5
-  user-sessions-per-day: 3
+  user-sessions-per-day: 5
   questions-path: classpath:no-such-questions.json
   session-days: 7
   cookie-secure: false

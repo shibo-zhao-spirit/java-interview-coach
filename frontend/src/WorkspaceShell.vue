@@ -49,7 +49,9 @@ function close() {
       </nav>
       <div v-if="workspace" class="account">
         <Icon name="user" />
-        <span :title="workspace.user?.email">{{ workspace.user?.email || '游客' }}</span>
+        <span v-if="workspace.user" class="email" tabindex="0">{{ workspace.user.email }}</span>
+        <span v-else>游客</span>
+        <div v-if="workspace.user" class="email-tip" aria-hidden="true">{{ workspace.user.email }}</div>
         <button :disabled="busy" @click="close(); emit('account')">
           {{ workspace.user ? '退出登录' : '登录' }}
         </button>
@@ -94,8 +96,14 @@ nav { margin: 16px 0 32px; display: grid; gap: 8px }
 nav button { justify-content: flex-start; padding: 11px 15px; font-weight: 500; font-size: 15px }
 nav .new { border: 1px solid var(--line); font-weight: 600; margin-bottom: 6px }
 nav button[aria-current] { border-color: black; font-weight: 600 }
-.account { margin-top: auto; padding: 18px 6px; border-top: 1px solid var(--line); font-size: 14px; gap: 9px }
+.account { position: relative; margin-top: auto; padding: 18px 6px; border-top: 1px solid var(--line); font-size: 14px; gap: 9px }
 .account span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.email-tip {
+  display: none; position: absolute; bottom: calc(100% - 8px); left: 0; right: 0;
+  background: white; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+  overflow-wrap: anywhere; line-height: 1.5; z-index: 1;
+}
+.email:hover + .email-tip, .email:focus + .email-tip { display: block }
 .account button { padding: 5px 12px; border: 1px solid var(--line); font-size: 13px }
 .workspace { flex: 1; min-width: 0 }
 header { height: 68px; padding: 0 32px 0 24px; border-bottom: 1px solid var(--line); gap: 10px }

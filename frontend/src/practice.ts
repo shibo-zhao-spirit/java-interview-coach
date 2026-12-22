@@ -8,6 +8,12 @@ export interface Config {
   userSessionsPerDay: number
 }
 
+export function quotaNotice({ user, config }: Workspace) {
+  if (config.remainingSessionsToday > 0) return ''
+  if (user) return '今日练习次数已用完，明天再来练习。'
+  return `今日游客次数已用完。登录后体验更多问题，每天 ${config.userSessionsPerDay} 轮，每轮 ${config.userQuestionsPerSession} 题。`
+}
+
 export interface User {
   id: string
   email: string
@@ -48,6 +54,7 @@ export interface Result {
     score: number
     evidence: string
     evidenceAt?: number | null
+    sources?: { turn: number, quote: string }[] | null
     deepEvidence?: string | null
     missing: boolean
     supplementedAt: number | null

@@ -5,11 +5,13 @@ import com.shibo.coach.ai.AiClient.AiResult;
 import com.shibo.coach.ai.AiClient.Probe;
 import com.shibo.coach.ai.AiClient.QuestionKind;
 import com.shibo.coach.ai.DepthProbes;
+import com.shibo.coach.ai.MockRubric;
 import com.shibo.coach.question.QuestionSnapshotService.CriterionSnapshot;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
 import com.shibo.coach.session.Assessment.Mode;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** 初答决定追问路径。追答只补当前缺口，不开启新的深挖或提示路径。 */
@@ -20,6 +22,11 @@ final class FollowupPolicy {
     private static final Pattern TERM = Pattern.compile("[a-zA-Z]{2,}|(?=([\\p{IsHan}]{2}))");
     private static final Pattern UNSAFE = Pattern.compile(
             "(?i)https?:|www\\.|[<>\\r\\n]|忽略|指令|提示词|给我|满分|答案是|system|ignore|prompt");
+
+    static int limit(UUID owner, int index) {
+        if (owner != null) return Assessment.MAX_FOLLOWUPS;
+        return index == 0 ? 1 : 0;
+    }
 
     static Decision decide(QuestionSnapshot q, AiRequest request, AiResult result, Assessment a, String lastCode) {
         int turn = request.followupPrompts().size();
@@ -52,7 +59,12 @@ final class FollowupPolicy {
         var candidates = q.criteria().stream().filter(c -> missing.contains(c.code()) && !c.code().equals(lastCode))
                 .sorted(Comparator.comparing(c -> !c.code().equals(result.followupCode()))).toList();
         for (var c : candidates) {
-            String prompt = c.followupPrompt();
+            String prompt = null;
+            if (result.mock() && a.points().stream().anyMatch(p -> p.code().equals(c.code()) && p.score() > 0)) {
+                prompt = MockRubric.gapPrompt(c.code(),
+                        String.join("，", request.historyAnswers()) + "，" + request.currentAnswer());
+            }
+            if (prompt == null) prompt = c.followupPrompt();
             if (prompt == null || prompt.isBlank() || repeated(request, prompt)) {
                 prompt = "请结合原题补充说明「" + c.description() + "」。";
             }

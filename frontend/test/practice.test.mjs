@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ApiError, loadReport, post, removeMistake, reviewPage, sendAnswer } from '../src/practice.ts'
+import { ApiError, loadReport, post, quotaNotice, removeMistake, reviewPage, sendAnswer } from '../src/practice.ts'
 
 const session = { id: 's', currentQuestion: { id: 'q', activeInteractionId: null } }
 const submit = (update, view = session) => sendAnswer(view, '不知道', update)
@@ -50,7 +50,8 @@ test('同一交互使用相同幂等键，两次相同追答按追问 ID 区分'
 })
 
 test('评分直接展示后端总分与要点，忽略错误终态后的内容', async t => {
-  const criteria = [{ code: 'flow', weight: 3, score: 4, supplementedAt: 1, evidenceAt: 1, evidence: '原话' }]
+  const criteria = [{ code: 'flow', weight: 3, score: 4, supplementedAt: 1, evidenceAt: 1, evidence: '原话',
+    sources: [{ turn: 0, quote: '初答部分' }, { turn: 1, quote: '原话' }] }]
   const score = { type: 'score', outcome: 'CORRECTION', criteria, totalScore: 2.4, maxScore: 3, referenceAnswer: '参考', oralSummary: '口述' }
   t.mock.method(globalThis, 'fetch', async () => stream(score, { type: 'error' }, score))
   const updates = []
@@ -122,4 +123,12 @@ test('错题移除失败时保留鉴权错误，不当作移除成功', async t 
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ code: 'UNAUTHENTICATED', message: '需要登录' }, { status: 401 }))
   await assert.rejects(removeMistake('q1'), { status: 401, code: 'UNAUTHENTICATED' })
+})
+
+test('额度用完只向游客引导登录，轮数与题数读取后端配置', () => {
+  const config = { remainingSessionsToday: 0, userSessionsPerDay: 5, userQuestionsPerSession: 5 }
+  assert.equal(quotaNotice({ config, user: null }), '今日游客次数已用完。登录后体验更多问题，每天 5 轮，每轮 5 题。')
+  assert.equal(quotaNotice({ config, user: {} }), '今日练习次数已用完，明天再来练习。')
+  assert.match(quotaNotice({ config: { ...config, userSessionsPerDay: 6, userQuestionsPerSession: 7 } }), /每天 6 轮，每轮 7 题/)
+  assert.equal(quotaNotice({ config: { ...config, remainingSessionsToday: 1 } }), '')
 })

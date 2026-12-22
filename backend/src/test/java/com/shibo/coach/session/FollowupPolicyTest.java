@@ -26,7 +26,8 @@ class FollowupPolicyTest {
             for (var row : json.readTree(input).path("questions")) {
                 if (!row.path("code").asText().equals(code)) continue;
                 var criteria = List.of(json.treeToValue(row.path("criteria"), CriterionSnapshot[].class));
-                return new QuestionSnapshot(null, code, "同一分类", "", row.path("prompt").asText(), "", "",
+                return new QuestionSnapshot(null, code, "同一分类", "", row.path("prompt").asText(),
+                        row.path("referenceAnswer").asText(), "",
                         criteria.stream().mapToInt(CriterionSnapshot::weight).sum(), criteria);
             }
         }
@@ -113,7 +114,7 @@ class FollowupPolicyTest {
         var q = seed("CONC-THREADPOOL-001");
         String initial = "核心线程数、最大线程数、空闲时间、队列、线程工厂、拒绝策略。先核心再队列再最大，最后拒绝。";
         String one = "策略可抛异常或让调用者执行";
-        String two = "无界队列可能 OOM";
+        String two = "Executors 创建的无界队列可能 OOM";
         var first = decide(q, request(q, List.of(), List.of(), initial, null), null);
         var second = decide(q, request(q, List.of(initial), List.of(first.prompt()), one, null), first.assessment());
         assertThat(second.prompt()).isNotBlank().isNotEqualTo(first.prompt());
@@ -155,6 +156,92 @@ class FollowupPolicyTest {
         var offTopic = decide(q, request(q, List.of(), List.of(), "我喜欢数据库", null), null);
         assertThat(offTopic.assessment().mode()).isEqualTo(Mode.HINT);
         assertThat(offTopic.prompt()).doesNotContain("继承", "重写", "赋值");
+    }
+
+    @Test
+    void theFourSeedReferenceAnswersAlsoMeetEveryCriterion() throws IOException {
+        for (String code : List.of("CONC-THREADPOOL-001", "CONC-SYNC-001", "MYSQL-TXN-001", "JAVA-HASHMAP-001")) {
+            var q = seed(code);
+            var first = decide(q, request(q, List.of(), List.of(), q.referenceAnswer(), null), null);
+            assertThat(first.assessment().points()).allSatisfy(p ->
+                    assertThat(p.score()).as("%s / %s", code, p.code()).isEqualTo(5));
+            assertThat(first.assessment().mode()).isEqualTo(Mode.DEEP);
+        }
+    }
+
+    @Test
+    void naturalLanguageFullAnswersGoStraightToDepthWithOriginalCitations() throws IOException {
+        var examples = java.util.Map.of(
+                "CONC-THREADPOOL-001", "线程池六个参数是 corePoolSize、maximumPoolSize、keepAliveTime、workQueue、threadFactory、handler。执行顺序为核心线程→队列→非核心线程→拒绝。四种策略有 AbortPolicy 抛异常，CallerRunsPolicy 由调用者执行，DiscardPolicy 直接丢弃，DiscardOldestPolicy 丢弃最旧任务。Executors.newFixedThreadPool 的无界队列可能 OOM。",
+                "CONC-SYNC-001", "synchronized 通过互斥保证原子性、可见性和有序性。volatile 保证可见性并禁止指令重排序，count++ 需要读、加一、写三步，不保证原子性。volatile 适合停止开关，synchronized 适合库存扣减和临界区。",
+                "MYSQL-TXN-001", "隔离级别有读未提交、读已提交、可重复读和串行化，分别涉及脏读、不可重复读和幻读。InnoDB 默认可重复读。MVCC 用 DB_TRX_ID 标记事务，DB_ROLL_PTR 指向 undo log 版本链，利用 ReadView 判断该版本是否可见。RR 首次快照读创建并复用读视图，RC 每次快照读都重新创建。");
+        for (var example : examples.entrySet()) {
+            var q = seed(example.getKey());
+            var answer = example.getValue();
+            var first = decide(q, request(q, List.of(), List.of(), answer, null), null);
+            var initial = first.assessment();
+            assertThat(initial.points()).as(q.code()).allSatisfy(p -> {
+                assertThat(p.score()).as(p.code()).isEqualTo(5);
+                assertThat(p.evidenceAt()).isZero();
+                assertThat(answer).contains(p.evidence());
+                switch (p.code()) {
+                    case "params" -> assertThat(p.evidence()).contains("corePoolSize", "maximumPoolSize", "keepAliveTime",
+                            "workQueue", "threadFactory", "handler").doesNotContain("执行顺序");
+                    case "executors_risk" -> assertThat(p.evidence()).contains("Executors", "无界队列", "OOM");
+                    case "flow" -> assertThat(p.evidence()).contains("核心线程→队列→非核心线程→拒绝");
+                    case "atomicity" -> assertThat(p.evidence()).contains("count++", "读、加一、写", "不保证原子性");
+                    case "mvcc_mechanism" -> assertThat(p.evidence()).contains("DB_TRX_ID", "DB_ROLL_PTR", "undo log", "ReadView", "可见");
+                }
+            });
+            assertThat(initial.mode()).isEqualTo(Mode.DEEP);
+            var done = decide(q, request(q, List.of(answer), List.of(first.prompt()), answer, initial.target()), initial);
+            assertThat(done.prompt()).isNull();
+            assertThat(done.assessment().points()).allMatch(p -> p.evidenceAt() == 0 && !p.supplemented());
+        }
+    }
+
+    @Test
+    void partialSafetyRetainsBothSourcesAndDoesNotReaskTreeOrResize() throws IOException {
+        var q = seed("JAVA-HASHMAP-001");
+        String answer = "底层是数组、链表及红黑树。put 先将 hash 扰动后定位桶，比较 equals，相同则覆盖。默认负载因子 0.75，达到阈值扩容 2 倍。链表达到 8 且容量 ≥ 64 时树化，降到 6 时退化。HashMap 非线程安全。";
+        var first = decide(q, request(q, List.of(), List.of(), answer, null), null);
+        assertThat(first.prompt()).contains("替代方案").doesNotContain("扩容", "树化");
+        assertThat(first.assessment().points().getLast().score()).isEqualTo(3);
+        String extra = "负载因子仍为 0.75，扩容两倍。并发可使用 ConcurrentHashMap。";
+        var done = decide(q, request(q, List.of(answer), List.of(first.prompt()), extra, null), first.assessment());
+        assertThat(done.prompt()).isNull();
+        var scores = done.assessment().points();
+        assertThat(scores).extracting(Assessment.Point::score).containsExactly(5, 5, 5, 5, 5);
+        assertThat(scores).extracting(Assessment.Point::evidenceAt).containsExactly(0, 0, 0, 0, 1);
+        assertThat(scores.get(2).evidence()).contains("0.75", "2 倍");
+        assertThat(scores.get(3).evidence()).contains("8", "≥ 64", "6", "退化");
+        assertThat(scores.getLast().sources()).containsExactly(new Assessment.Evidence(0, "HashMap 非线程安全"),
+                new Assessment.Evidence(1, "并发可使用 ConcurrentHashMap"));
+    }
+
+    @Test
+    void rejectWrongOrderWrongThresholdAndUnsupportedClaims() throws IOException {
+        var pool = seed("CONC-THREADPOOL-001");
+        var bad = decide(pool, request(pool, List.of(), List.of(), "先核心线程，再非核心线程，再进队列，最后拒绝。", null), null);
+        assertThat(bad.assessment().points().get(1).score()).isLessThan(3);
+        var map = seed("JAVA-HASHMAP-001");
+        var wrong = decide(map, request(map, List.of(), List.of(), "JDK8 链表长到 7 且容量 64 就树化，降到 6 退化。", null), null);
+        assertThat(wrong.assessment().points().get(3).score()).isLessThan(5);
+        var sync = seed("CONC-SYNC-001");
+        var counter = decide(sync, request(sync, List.of(), List.of(), "volatile 能保证 count++ 原子性。", null), null);
+        assertThat(counter.assessment().points().get(2).score()).isLessThan(3);
+    }
+
+    @Test
+    void longParameterEvidenceIsLosslessAndSplitAtClauseBoundaries() throws IOException {
+        var q = seed("CONC-THREADPOOL-001");
+        String answer = "corePoolSize、maximumPoolSize、keepAliveTime，" + "空闲时间的单位可以指定，".repeat(17)
+                + "workQueue、threadFactory、handler";
+        var first = decide(q, request(q, List.of(), List.of(), answer, null), null);
+        var params = first.assessment().points().getFirst();
+        assertThat(params.score()).isEqualTo(5);
+        assertThat(params.sources()).hasSizeGreaterThan(1).allMatch(e -> e.turn() == 0 && e.quote().length() <= 200);
+        assertThat(String.join("", params.sources().stream().map(Assessment.Evidence::quote).toList())).isEqualTo(answer);
     }
 
     @Test

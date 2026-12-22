@@ -35,7 +35,7 @@ final class AnswerEvents {
 
     void followup(QuestionFollowup f) throws IOException {
         send("followup", Map.of("followupId", f.getId(), "sequenceNo", f.getSequenceNo(),
-                "prompt", f.getPrompt(), "maxFollowUps", Assessment.MAX_FOLLOWUPS,
+                "prompt", f.getPrompt(), "maxFollowUps", submission.maxFollowUps(),
                 "targetCriteria", json.readTree(f.getTargetCriteriaJson())));
         done("FOLLOW_UP");
     }

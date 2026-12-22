@@ -50,7 +50,9 @@ data: {"type":"done","sessionId":"s","sessionQuestionId":"q","interactionId":"a1
 | SCORED | SCORED | 展示得分、漏点和参考答案 |
 | DEGRADED | DEGRADED | 展示未评分提示和参考答案 |
 
-每题至多追问两次。补漏只问仍缺失且没有问过的评分点。基础题至多引导纠正或提示一次。初答无缺口且达到 80% 的机制题深挖一次。第二次追答直接进入 `SCORING`。每次回答只提交一次合并评估，模型返回的总分、自由文本和未验证的逐项分数不转发到客户端。可选的 `token` 只用于展示进度。成功评分后发送 `score`，再发送 `done(SCORED)`。
+游客每天 1 轮，每轮 3 题。只有第一题允许追问一次，事件中的 `maxFollowUps` 为 1，第二、三题直接评分。登录用户每天 5 轮，每轮 5 题，每题至多追问两次。首次建轮消耗额度，新建额度为 0 时仍能恢复和完成当前轮次。新建超额返回 HTTP 429 和 `DAILY_LIMIT_REACHED`。
+
+在允许追问的题目中，补漏只问仍缺失且没有问过的评分点。基础题至多引导纠正或提示一次。初答无缺口且达到 80% 的机制题深挖一次。第二次追答直接进入 `SCORING`。每次回答只提交一次合并评估，模型返回的总分、自由文本和未验证的逐项分数不转发到客户端。可选的 `token` 只用于展示进度。成功评分后发送 `score`，再发送 `done(SCORED)`。
 
 ```text
 id: f1:3
@@ -58,7 +60,7 @@ event: score
 data: {"type":"score","sessionId":"s","sessionQuestionId":"q","interactionId":"f1","mock":false,"scoreStatus":"SCORED","totalScore":4.6,"maxScore":5,"outcome":"GAP","criteria":[{"code":"bucket","description":"桶定位","weight":3,"score":5,"evidence":"哈希定位","evidenceAt":0,"missing":false,"supplemented":false,"supplementedAt":null},{"code":"collision","description":"冲突处理","weight":2,"score":4,"evidence":"用链表","evidenceAt":1,"missing":false,"supplemented":true,"supplementedAt":1}],"referenceAnswer":"参考答案","oralSummary":"口述示例"}
 ```
 
-要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0，含糊可得 1 至 2 的部分分，3 至 5 表示明确覆盖。证据必须能在回答中找到。未覆盖或仍含糊的要点记 `missing=true`。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。每条 evidence 是对应回答的连续原文，evidenceAt 为 0 表示初答，为 1 或 2 表示相应追答。深挖点同时保留初答依据和单独的 deepEvidence。只有题目已结算时才返回这些信息。
+要点必须按 code 完整匹配，比例分必须为 0 至 5 的整数。无依据记 0。mock 可给 1 至 4 的部分分，仍有缺口时记 `missing=true`，例如只说明 HashMap 非线程安全而没有给出替代方案得 3/5。证据必须能在回答中找到。补齐的要点按相同权重计分，`supplementedAt` 记录首次补齐的追问序号 1 或 2。`sources` 按顺序保留支撑要点的原文段落，每项含 `turn` 和 `quote`，每段至多 200 字符。`turn` 为 0 表示初答，1 或 2 表示相应追答。已有完整覆盖时保留初答证据，部分覆盖后补齐时保留两次来源。旧报告缺少 `sources` 时读取 `evidence` 和 `evidenceAt`。深挖点同时保留初答依据和单独的 deepEvidence。只有题目已结算时才返回这些信息。
 
 score 事件和恢复、报告中的 result 都含 outcome。GAP 表示补漏，DEEP 表示深挖，BASIC_COMPLETE 表示基础题无需追问，CORRECTION 表示引导纠正。HINT_ANSWERED 和 HINT_MISSED 分别表示提示后答出和仍未答出，按权重算分后封顶 60%，登录用户均记入错题本。旧报告和无特殊路径的题可为空字符串。
 

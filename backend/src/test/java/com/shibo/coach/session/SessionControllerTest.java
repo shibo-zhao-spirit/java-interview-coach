@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * 模块 4 轮次与日限额：游客 3 题×2 轮、登录 5 题×3 轮（测试配置）。
+ * 模块 4 轮次与日限额：游客 3 题×1 轮、登录 5 题×5 轮（测试配置）。
  * 每个用例用独立分类和独立 IP，避免共享 H2 里其他用例的数据互相干扰。
  */
 @SpringBootTest
@@ -44,13 +44,13 @@ class SessionControllerTest {
         String category = seedPublicQuestions(4);
         String ip = uniqueIp();
 
-        MvcResult created = createGuest(ip, "key-" + UUID.randomUUID(), category, null)
+        MvcResult created = createRound(ip, "key-" + UUID.randomUUID(), category, null)
                 .andExpect(status().isCreated())
                 .andExpect(cookie().httpOnly("guest_token", true))
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.questionCount").value(3))
                 .andExpect(jsonPath("$.questions.length()").value(3))
-                .andExpect(jsonPath("$.remainingSessionsToday").value(1))
+                .andExpect(jsonPath("$.remainingSessionsToday").value(0))
                 .andExpect(jsonPath("$.currentQuestion.originalQuestion.prompt").isNotEmpty())
                 .andExpect(jsonPath("$.currentQuestion.answers.length()").value(0))
                 .andExpect(jsonPath("$.currentQuestion.followups.length()").value(0))
@@ -71,7 +71,7 @@ class SessionControllerTest {
         mockMvc.perform(get("/api/v1/config").cookie(guest).with(remote(ip)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeSessionId").value(sessionId))
-                .andExpect(jsonPath("$.remainingSessionsToday").value(1));
+                .andExpect(jsonPath("$.remainingSessionsToday").value(0));
     }
 
     @Test
@@ -80,20 +80,20 @@ class SessionControllerTest {
         String ip = uniqueIp();
         String key = "key-" + UUID.randomUUID();
 
-        MvcResult created = createGuest(ip, key, category, null)
+        MvcResult created = createRound(ip, key, category, null)
                 .andExpect(status().isCreated())
                 .andReturn();
         String sessionId = json(created).path("id").asText();
         Cookie guest = created.getResponse().getCookie("guest_token");
 
         // 同幂等键重放：200、同一轮次、不重复扣额度。
-        createGuest(ip, key, category, guest)
+        createRound(ip, key, category, guest)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(sessionId))
-                .andExpect(jsonPath("$.remainingSessionsToday").value(1));
+                .andExpect(jsonPath("$.remainingSessionsToday").value(0));
 
         // 换幂等键再建：409 + activeSessionId。
-        createGuest(ip, "key-" + UUID.randomUUID(), category, guest)
+        createRound(ip, "key-" + UUID.randomUUID(), category, guest)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ACTIVE_SESSION_EXISTS"))
                 .andExpect(jsonPath("$.activeSessionId").value(sessionId));
@@ -104,7 +104,7 @@ class SessionControllerTest {
         String category = seedPublicQuestions(3);
         String ip = uniqueIp();
 
-        MvcResult first = createGuest(ip, "key-" + UUID.randomUUID(), category, null)
+        MvcResult first = createRound(ip, "key-" + UUID.randomUUID(), category, null)
                 .andExpect(status().isCreated())
                 .andReturn();
         Cookie guest = first.getResponse().getCookie("guest_token");
@@ -114,22 +114,37 @@ class SessionControllerTest {
                         .cookie(guest).with(remote(ip)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ABANDONED"))
-                .andExpect(jsonPath("$.remainingSessionsToday").value(1));
+                .andExpect(jsonPath("$.remainingSessionsToday").value(0));
 
-        MvcResult second = createGuest(ip, "key-" + UUID.randomUUID(), category, guest)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.remainingSessionsToday").value(0))
-                .andReturn();
-        String secondId = json(second).path("id").asText();
-        mockMvc.perform(post("/api/v1/sessions/" + secondId + "/abandon")
-                        .cookie(guest).with(remote(ip)))
-                .andExpect(status().isOk());
-
-        // 游客每日 2 轮已用完（放弃不退），第三轮 429 并带 Retry-After。
-        createGuest(ip, "key-" + UUID.randomUUID(), category, guest)
+        // 游客每天仅一轮，放弃后再次建轮返回 429 并带 Retry-After。
+        createRound(ip, "key-" + UUID.randomUUID(), category, guest)
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("DAILY_LIMIT_REACHED"))
                 .andExpect(header().exists("Retry-After"));
+    }
+
+    @Test
+    void signedInUserGetsFiveRoundsWithFiveQuestionsAndNoSixthRound() throws Exception {
+        String ip = uniqueIp();
+        String category = seedPublicQuestions(5);
+        var registered = mockMvc.perform(post("/api/v1/auth/register").with(remote(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(java.util.Map.of("email", UUID.randomUUID() + "@example.test",
+                                "password", "strong-pass-123"))))
+                .andExpect(status().isCreated()).andReturn();
+        Cookie session = registered.getResponse().getCookie("coach_session");
+        for (int remaining = 4; remaining >= 0; remaining--) {
+            var created = createRound(ip, "member-" + UUID.randomUUID(), category, session)
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.questionCount").value(5))
+                    .andExpect(jsonPath("$.remainingSessionsToday").value(remaining)).andReturn();
+            mockMvc.perform(post("/api/v1/sessions/" + json(created).path("id").asText() + "/abandon")
+                    .cookie(session).with(remote(ip))).andExpect(status().isOk());
+        }
+        createRound(ip, "sixth", category, session).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("DAILY_LIMIT_REACHED"));
+        mockMvc.perform(get("/api/v1/config").with(remote(ip)).cookie(session))
+                .andExpect(jsonPath("$.remainingSessionsToday").value(0));
     }
 
     @Test
@@ -154,7 +169,7 @@ class SessionControllerTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertFalse(categories.getResponse().getContentAsString().contains(category));
-        createGuest(uniqueIp(), "key-" + UUID.randomUUID(), category, null)
+        createRound(uniqueIp(), "key-" + UUID.randomUUID(), category, null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CATEGORY_NOT_FOUND"));
 
@@ -181,7 +196,7 @@ class SessionControllerTest {
         seedPublicQuestions(3); // 保证公开补充池有题
         String ip = uniqueIp();
 
-        MvcResult created = createGuest(ip, "key-" + UUID.randomUUID(), category, null)
+        MvcResult created = createRound(ip, "key-" + UUID.randomUUID(), category, null)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.questionCount").value(3))
                 .andExpect(jsonPath("$.categoryFallback").value(true))
@@ -203,7 +218,7 @@ class SessionControllerTest {
     void nextRequiresSettledQuestionAndRepeatDoesNotSkip() throws Exception {
         String category = seedPublicQuestions(3);
         String ip = uniqueIp();
-        MvcResult created = createGuest(ip, "key-" + UUID.randomUUID(), category, null)
+        MvcResult created = createRound(ip, "key-" + UUID.randomUUID(), category, null)
                 .andExpect(status().isCreated())
                 .andReturn();
         Cookie guest = created.getResponse().getCookie("guest_token");
@@ -245,15 +260,15 @@ class SessionControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
-    private org.springframework.test.web.servlet.ResultActions createGuest(
-            String ip, String key, String category, Cookie guest) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions createRound(
+            String ip, String key, String category, Cookie identity) throws Exception {
         MockHttpServletRequestBuilder request = post("/api/v1/sessions")
                 .with(remote(ip))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(category == null ? "{}" : "{\"category\":\"" + category + "\"}");
-        if (guest != null) {
-            request.cookie(guest);
+        if (identity != null) {
+            request.cookie(identity);
         }
         return mockMvc.perform(request);
     }

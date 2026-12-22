@@ -46,8 +46,7 @@ const timeline = computed(() => {
 })
 const thread = ref<HTMLElement>()
 function showPrevious() {
-  const answers = thread.value?.querySelectorAll('.answer')
-  answers?.[answers.length - 1]?.scrollIntoView({ block: 'start' })
+  thread.value?.querySelector('.initial-answer')?.scrollIntoView({ block: 'start' })
 }
 function showLatest() {
   const el = thread.value
@@ -86,7 +85,7 @@ watch([() => timeline.value.length, () => !!result.value, waiting], showLatest, 
 
     <div v-if="timeline.length || result || waiting" ref="thread" class="thread" role="region"
       aria-label="答题记录与评分" tabindex="0">
-      <div v-for="entry in timeline" :key="entry.order" :class="entry.order % 2 ? 'followup' : 'answer'">
+      <div v-for="entry in timeline" :key="entry.order" :class="[entry.order % 2 ? 'followup' : 'answer', { 'initial-answer': entry.order === 0 }]">
         <strong v-if="entry.order % 2">追问 {{ (entry.order + 1) / 2 }}</strong>
         <strong v-else>{{ entry.order ? '我的补充' : '我的初答' }}</strong>
         <p>{{ entry.text }}</p>

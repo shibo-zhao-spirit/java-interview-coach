@@ -16,9 +16,11 @@ record Assessment(List<Point> points, Mode mode, String target) {
     private static final Pattern SCORE_REQUEST = Pattern.compile(
             "给我满分|给我[0-9]+分|忽略.{0,10}指令|give me full marks", Pattern.CASE_INSENSITIVE);
 
+    record Evidence(int turn, String quote) {}
+
     record Point(String code, String description, int weight, int score, String evidence,
                  boolean missing, boolean supplemented, Integer supplementedAt, Integer evidenceAt,
-                 String deepEvidence) {
+                 String deepEvidence, List<Evidence> sources) {
     }
 
     Assessment withMode(Mode next, String code) {
@@ -47,26 +49,34 @@ record Assessment(List<Point> points, Mode mode, String target) {
             if (prior != null && !prior.missing()) {
                 // 初答已经覆盖的点不因补答重写原文。深挖只调整选中的一个点。
                 points.add(previous.mode == Mode.DEEP && prior.code().equals(previous.target)
-                        ? gradeDepth(prior, request.currentAnswer(), result.deepGrade()) : prior);
+                        ? gradeDepth(prior, request.currentAnswer(), result.deepGrade(), result.mock()) : prior);
                 continue;
             }
             String quote = raw.evidence().strip();
-            boolean grounded = validQuote(request.currentAnswer(), quote)
+            boolean grounded = validQuote(request.currentAnswer(), quote, result.mock())
                     && (raw.evidenceAt() == null || raw.evidenceAt() == turn);
             // 一句话可能兼顾相邻要点，禁止将同一段开头批量填到整张评分表。
-            if (grounded && quoteUses.merge(quote, 1, Integer::sum) > 2) {
+            if (!result.mock() && grounded && quoteUses.merge(quote, 1, Integer::sum) > 2) {
                 throw new AiException("多个评分点复用了同一引文");
             }
             if (prior != null && !grounded) {
                 points.add(prior);
                 continue;
             }
-            int value = grounded && !(raw.missing() && raw.score() >= 3) ? raw.score() : 0;
-            boolean missing = value < 3;
+            int value = grounded && (result.mock() || !raw.missing() || raw.score() < 3) ? raw.score() : 0;
+            boolean missing = raw.missing() || value < 3;
+            var sources = new ArrayList<Evidence>();
+            if (prior != null && prior.sources() != null) {
+                sources.addAll(prior.sources());
+            } else if (prior != null && !prior.evidence().isBlank()) {
+                // 兼容升级前已经处于追问中的题目。
+                sources.add(new Evidence(prior.evidenceAt() == null ? 0 : prior.evidenceAt(), prior.evidence()));
+            }
+            if (grounded) addEvidence(sources, turn, quote);
             Integer supplementedAt = !missing && turn > 0 ? turn : null;
             points.add(new Point(criterion.code(), criterion.description(), criterion.weight(), value,
-                    grounded ? quote : "", missing, supplementedAt != null, supplementedAt,
-                    grounded ? turn : null, null));
+                    grounded ? sources.getLast().quote() : "", missing, supplementedAt != null, supplementedAt,
+                    grounded ? turn : null, null, List.copyOf(sources)));
         }
         Mode mode = previous == null ? null : previous.mode;
         if (mode == Mode.HINT) {
@@ -75,21 +85,37 @@ record Assessment(List<Point> points, Mode mode, String target) {
         return new Assessment(List.copyOf(points), mode, previous == null ? null : previous.target);
     }
 
-    private static boolean validQuote(String answer, String quote) {
-        return !quote.isBlank() && quote.length() <= 200 && answer.contains(quote)
+    private static void addEvidence(List<Evidence> sources, int turn, String quote) {
+        // 每段均为原文子串，优先在句末、枚举分隔符或空格处分段，不丢掉后半段。
+        int start = 0;
+        while (start < quote.length()) {
+            int end = Math.min(start + 200, quote.length());
+            if (end < quote.length()) {
+                int split = end;
+                while (split > start && "。；！？\n，、,; ".indexOf(quote.charAt(split - 1)) < 0) split--;
+                if (split > start) end = split;
+                if (Character.isHighSurrogate(quote.charAt(end - 1))) end--;
+            }
+            sources.add(new Evidence(turn, quote.substring(start, end)));
+            start = end;
+        }
+    }
+
+    private static boolean validQuote(String answer, String quote, boolean mock) {
+        return !quote.isBlank() && (mock || quote.length() <= 200) && answer.contains(quote)
                 && !SCORE_REQUEST.matcher(quote).find();
     }
 
-    private static Point gradeDepth(Point prior, String answer, DeepGrade grade) {
+    private static Point gradeDepth(Point prior, String answer, DeepGrade grade, boolean mock) {
         if (answer.strip().matches("(我)?(暂时|还)?(不知道|不会|不清楚|答不出|没想好|不确定|想不到|没学过|没了解过)(了|来|怎么答)?[。！!，, ]*")) {
             grade = new DeepGrade(3, answer.strip());
         }
         if (grade == null || grade.score() < 0 || grade.score() > 5
-                || !validQuote(answer, grade.evidence())) {
+                || !validQuote(answer, grade.evidence(), mock)) {
             throw new AiException("深挖评分缺少有效的本轮证据");
         }
         return new Point(prior.code(), prior.description(), prior.weight(), grade.score(),
-                prior.evidence(), grade.score() < 3, false, null, 0, grade.evidence());
+                prior.evidence(), grade.score() < 3, false, null, 0, grade.evidence(), prior.sources());
     }
 
     // 旧报告只保存评分点数组，新报告同时保存追问路径。

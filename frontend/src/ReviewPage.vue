@@ -132,7 +132,7 @@ onBeforeUnmount(() => { disposed = true })
               <h2>{{ item.title }}</h2>
               <div class="meta">
                 <span>最近得分 {{ item.latestScore ?? '—' }}{{ item.maxScore == null ? '' : ' / ' + item.maxScore }}</span>
-                <span>最高得分 {{ item.bestScore ?? '—' }}</span>
+                <span>最高得分 {{ item.bestScore ?? '—' }}{{ item.maxScore == null ? '' : ' / ' + item.maxScore }}</span>
               </div>
             </div>
             <div v-if="confirming === item.questionId" class="controls">

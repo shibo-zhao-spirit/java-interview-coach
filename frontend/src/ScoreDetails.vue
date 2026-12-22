@@ -32,14 +32,20 @@ const reasons: Record<string, string> = {
         <li v-for="point in result.score" :key="point.code">
           <div class="point">
             <div>
-              <span v-if="point.missing" class="tag missing">缺失</span>
+              <span v-if="point.missing && point.score > 0" class="tag">部分覆盖</span>
+              <span v-else-if="point.missing" class="tag missing">缺失</span>
               <span v-else-if="point.supplementedAt" class="tag added">第 {{ point.supplementedAt }} 次追问补齐</span>
               <span v-else class="tag">初答覆盖</span>
               {{ point.description || point.code }}
             </div>
             <small>权重 {{ point.weight }} · {{ point.score }}/5</small>
           </div>
-          <p v-if="point.evidence" class="evidence">
+          <template v-if="point.sources?.length">
+            <p v-for="(source, index) in point.sources" :key="index" class="evidence">
+              {{ source.turn ? '第 ' + source.turn + ' 次追答' : '初答' }} “{{ source.quote }}”
+            </p>
+          </template>
+          <p v-else-if="point.evidence" class="evidence">
             {{ (point.evidenceAt ?? point.supplementedAt) ? '第 ' + (point.evidenceAt ?? point.supplementedAt) + ' 次追答' : '初答' }}
             “{{ point.evidence }}”
           </p>
@@ -67,7 +73,7 @@ li { border-bottom: 1px solid var(--line); padding: 12px 0 }
 .added { border-style: dashed }
 small, .evidence { font-size: 13px }
 small { white-space: nowrap }
-.evidence { margin: 6px 0 0 }
+.evidence { margin: 6px 0 0; white-space: pre-line }
 summary { cursor: pointer; font-weight: 600 }
 details p { white-space: pre-line }
 @media (max-width: 560px) {

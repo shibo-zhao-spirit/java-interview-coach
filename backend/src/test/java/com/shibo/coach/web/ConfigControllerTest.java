@@ -24,8 +24,8 @@ class ConfigControllerTest {
                 .andExpect(jsonPath("$.mockEnabled").value(true))
                 .andExpect(jsonPath("$.timezone").value("Asia/Shanghai"))
                 .andExpect(jsonPath("$.guestQuestionsPerSession").value(3))
-                .andExpect(jsonPath("$.guestSessionsPerDay").value(2))
+                .andExpect(jsonPath("$.guestSessionsPerDay").value(1))
                 .andExpect(jsonPath("$.userQuestionsPerSession").value(5))
-                .andExpect(jsonPath("$.userSessionsPerDay").value(3));
+                .andExpect(jsonPath("$.userSessionsPerDay").value(5));
     }
 }

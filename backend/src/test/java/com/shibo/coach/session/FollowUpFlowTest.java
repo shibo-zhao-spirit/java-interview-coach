@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:followups;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-        "app.guest-questions-per-session=1", "app.ai.daily-budget-units=100000"
+        "app.user-questions-per-session=1", "app.ai.daily-budget-units=100000"
 })
 @AutoConfigureMockMvc
 class FollowUpFlowTest {
@@ -52,7 +52,8 @@ class FollowUpFlowTest {
     @Autowired AnswerService answers;
     @MockitoBean AiClient ai;
 
-    private Cookie guest;
+    private Cookie member;
+    private UUID userId;
     private String session;
     private String id;
     private String url;
@@ -71,11 +72,16 @@ class FollowUpFlowTest {
                 VALUES (?, ?, 'bucket', '桶定位', 3, '没说明如何定位', 0),
                        (?, ?, 'collision', '冲突处理', 2, '只提到冲突', 1)
                 """, UUID.randomUUID(), q, UUID.randomUUID(), q);
-        MvcResult created = mvc.perform(post("/api/v1/sessions").header("Idempotency-Key", q)
+        var registered = mvc.perform(post("/api/v1/auth/register").with(r -> { r.setRemoteAddr(q.toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", q + "@example.test", "password", "test-pass-123"))))
+                .andExpect(status().isCreated()).andReturn();
+        member = registered.getResponse().getCookie("coach_session");
+        userId = UUID.fromString(body(registered).path("id").asText());
+        MvcResult created = mvc.perform(post("/api/v1/sessions").cookie(member).header("Idempotency-Key", q)
                         .with(r -> { r.setRemoteAddr(q.toString()); return r; })
                         .contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"" + q + "\"}"))
                 .andExpect(status().isCreated()).andReturn();
-        guest = created.getResponse().getCookie("guest_token");
         JsonNode view = body(created);
         session = view.get("id").asText();
         id = view.at("/currentQuestion/id").asText();
@@ -122,7 +128,7 @@ class FollowUpFlowTest {
         JsonNode waiting = current();
         assertThat(waiting.at("/followups/0/targetCriteria").toString()).isEqualTo("[\"collision\"]");
         assertThat(waiting.get("result").isNull()).isTrue();
-        mvc.perform(get(url + "/report").cookie(guest)).andExpect(status().isConflict());
+        mvc.perform(get(url + "/report").cookie(member)).andExpect(status().isConflict());
         String second = submit("reply", "用链表");
         assertThat(second).contains("event: score").doesNotContain("event: followup");
         JsonNode result = current().get("result");
@@ -152,7 +158,7 @@ class FollowUpFlowTest {
         assertThat(state.at("/result/totalScore").asDouble()).isZero();
         assertThat(state.at("/result/score/1/missing").asBoolean()).isTrue();
         assertThat(state.at("/result/score/1/description").asText()).isEqualTo("冲突处理");
-        mvc.perform(post(question + "/answers").cookie(guest).header("Idempotency-Key", "third")
+        mvc.perform(post(question + "/answers").cookie(member).header("Idempotency-Key", "third")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"answerText\":\"再来一次\"}"))
                 .andExpect(status().isConflict());
         verify(ai, times(3)).evaluate(any(), any());
@@ -161,7 +167,7 @@ class FollowUpFlowTest {
     @Test
     void disconnectBeforeFirstEventStillRestoresTimelineAndContinues() throws Exception {
         var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id),
-                null, guest.getValue(), "original", "哈希定位", null, "127.0.0.1");
+                userId, null, "original", "哈希定位", null, "127.0.0.1");
         JsonNode processing = current();
         assertThat(processing.get("status").asText()).isEqualTo("PROCESSING");
         assertThat(processing.get("interactionStatus").asText()).isEqualTo("ASSESSING");
@@ -256,7 +262,7 @@ class FollowUpFlowTest {
                 new CriterionScore("collision", 0, "", true)), 0, 10, 5, true, "collision"))
                 .when(ai).evaluate(any(), any());
         assertThat(submit("one", "不知道", first)).contains("冲突处理").doesNotContain("桶定位");
-        mvc.perform(post(question + "/answers").cookie(guest).header("Idempotency-Key", "stale")
+        mvc.perform(post(question + "/answers").cookie(member).header("Idempotency-Key", "stale")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("answerText", "迟到的回答", "followupId", first))))
                 .andExpect(status().isConflict());
@@ -347,8 +353,7 @@ class FollowUpFlowTest {
 
     @Test
     void queuedExpiredProcessingDoesNotCallProviderOrReserveMoney() throws Exception {
-        var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id), null,
-                guest.getValue(), "queued", "哈希定位", null, "127.0.0.1");
+        var prepared = answers.prepare(UUID.fromString(session), UUID.fromString(id), userId, null, "queued", "哈希定位", null, "127.0.0.1");
         db.update("UPDATE session_questions SET processing_started_at=? WHERE id=?",
                 Instant.now().minusSeconds(3600), UUID.fromString(id));
         long before = used();
@@ -376,7 +381,7 @@ class FollowUpFlowTest {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             var requests = java.util.stream.IntStream.range(0, 6).mapToObj(i -> threads.submit(() -> {
                 start.await();
-                return answers.prepare(sessionId, questionId, null, guest.getValue(),
+                return answers.prepare(sessionId, questionId, userId, null,
                         "same-key", "哈希定位", null, "127.0.0.1");
             })).toList();
             start.countDown();
@@ -400,13 +405,13 @@ class FollowUpFlowTest {
     }
 
     private JsonNode current() throws Exception {
-        return body(mvc.perform(get(url).cookie(guest).with(r -> { r.setRemoteAddr("192.0.2.1"); return r; }))
+        return body(mvc.perform(get(url).cookie(member).with(r -> { r.setRemoteAddr("192.0.2.1"); return r; }))
                 .andExpect(status().isOk()).andReturn()).get("currentQuestion");
     }
 
     private JsonNode finish() throws Exception {
-        mvc.perform(post(question + "/next").cookie(guest)).andExpect(status().isOk());
-        return body(mvc.perform(get(url + "/report").cookie(guest)).andExpect(status().isOk()).andReturn());
+        mvc.perform(post(question + "/next").cookie(member)).andExpect(status().isOk());
+        return body(mvc.perform(get(url + "/report").cookie(member)).andExpect(status().isOk()).andReturn());
     }
 
     private String submit(String key, String text) throws Exception {
@@ -416,7 +421,7 @@ class FollowUpFlowTest {
     private String submit(String key, String text, String followup) throws Exception {
         var payload = followup == null ? Map.of("answerText", text)
                 : Map.of("answerText", text, "followupId", followup);
-        var response = mvc.perform(post(question + "/answers").cookie(guest).header("Idempotency-Key", key)
+        var response = mvc.perform(post(question + "/answers").cookie(member).header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)))
                 .andExpect(status().isOk()).andReturn();
         return mvc.perform(asyncDispatch(response)).andExpect(status().isOk()).andReturn()

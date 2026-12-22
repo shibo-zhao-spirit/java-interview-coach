@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
-  api, ApiError, currentUser, loadReport, loadWorkspace, post, sendAnswer,
+  api, ApiError, currentUser, loadReport, loadWorkspace, post, quotaNotice, sendAnswer,
   type Workspace, type Session, type Report, type AnswerUpdate, type ReviewSection
 } from './practice'
 import AccountDialog from './AccountDialog.vue'
@@ -245,13 +245,18 @@ onBeforeUnmount(() => {
       :active="active" :has-report="!!report" @back="navigate()" @login="accountOpen = true"
       @identity-changed="accountChanged" />
     <template v-else-if="report && workspace">
+      <div v-if="!workspace.user" class="notice" role="status">
+        <p v-if="!workspace.config.remainingSessionsToday">{{ quotaNotice(workspace) }}</p>
+        <p>登录后每题都有追问深挖与错题记录</p>
+        <button class="link" :disabled="busy" @click="accountOpen = true">登录或注册</button>
+      </div>
       <RoundReport :report="report" />
       <div class="actions">
-        <button v-if="!workspace.user" class="link" :disabled="busy" @click="accountOpen = true">登录或注册</button>
         <button v-if="workspace.config.remainingSessionsToday" class="primary" :disabled="busy" @click="newPractice">
           再练一轮 <Icon name="arrow" />
         </button>
-        <span v-else>今日练习次数已用完</span>
+        <span v-else-if="workspace.user">{{ quotaNotice(workspace) }}</span>
+        <button v-else class="primary" :disabled="busy" @click="accountOpen = true">登录后继续练习</button>
       </div>
     </template>
 
