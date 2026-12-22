@@ -6,6 +6,8 @@ import java.util.function.Consumer;
 
 /** AI 评分客户端接口。 */
 public interface AiClient {
+    default boolean mockEnabled() { return false; }
+
     AiResult evaluate(AiRequest req, Consumer<String> tokenConsumer);
 
     record AiRequest(

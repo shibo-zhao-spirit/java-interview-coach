@@ -20,7 +20,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -120,7 +122,7 @@ class HistoryFlowTest {
 
         var quotaBefore = body(mvc.perform(get("/api/v1/config").cookie(owner.cookie()))
                 .andExpect(status().isOk()).andReturn()).get("remainingSessionsToday");
-        String budget = "SELECT COALESCE(SUM(used_units), 0) + COALESCE(SUM(reserved_units), 0) FROM ai_budget_usage";
+        String budget = "SELECT COALESCE(SUM(used_micros), 0) + COALESCE(SUM(reserved_micros), 0) FROM ai_cost_usage";
         Long budgetBefore = db.queryForObject(budget, Long.class);
         String reportUrl = "/api/v1/sessions/" + partial + "/report";
         var reportBefore = body(mvc.perform(get(reportUrl).cookie(owner.cookie()))
@@ -147,7 +149,7 @@ class HistoryFlowTest {
         assertThat(body(mvc.perform(get("/api/v1/config").cookie(owner.cookie()))
                 .andExpect(status().isOk()).andReturn()).get("remainingSessionsToday")).isEqualTo(quotaBefore);
         assertThat(db.queryForObject(budget, Long.class)).isEqualTo(budgetBefore);
-        verifyNoInteractions(ai);
+        verify(ai, never()).evaluate(any(), any());
     }
 
     private JsonNode page(String query) throws Exception {

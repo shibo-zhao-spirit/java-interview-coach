@@ -25,10 +25,12 @@ services:
       DB_URL: ${DB_URL:-jdbc:postgresql://db:5432/interview_coach}
       DB_USERNAME: ${DB_USERNAME:-coach}
       DB_PASSWORD: ${DB_PASSWORD:?必须设置 DB_PASSWORD}
-      APP_MOCK_ENABLED: ${APP_MOCK_ENABLED:-true}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      AI_MODEL: ${AI_MODEL:-deepseek-v4.1-flash}
+      AI_DAILY_BUDGET: ${AI_DAILY_BUDGET:-}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-60}
       AI_BREAKER_FAILURE_THRESHOLD: ${AI_BREAKER_FAILURE_THRESHOLD:-3}
-      AI_DAILY_BUDGET_UNITS: ${AI_DAILY_BUDGET_UNITS:--1}
     depends_on:
       db:
         condition: service_healthy

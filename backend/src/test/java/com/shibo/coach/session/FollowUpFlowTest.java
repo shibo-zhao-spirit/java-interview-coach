@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:followups;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-        "app.user-questions-per-session=1", "app.ai.daily-budget-units=100000"
+        "app.user-questions-per-session=1", "app.ai.daily-budget=1"
 })
 @AutoConfigureMockMvc
 class FollowUpFlowTest {
@@ -213,13 +213,13 @@ class FollowUpFlowTest {
         assertThat(submit("new-key", "哈希定位")).contains(original);
         assertThat(current().get("answers")).hasSize(1);
         assertThat(current().get("followups")).hasSize(1);
-        assertThat(used() - before).isEqualTo(15);
+        assertThat(used() - before).isEqualTo(60);
         verify(ai).evaluate(any(), any());
         submit("reply", "链表", original);
         finish();
         assertThat(submit("same", "哈希定位")).contains(original, "event: followup")
                 .doesNotContain("event: score");
-        assertThat(used() - before).isEqualTo(30);
+        assertThat(used() - before).isEqualTo(120);
         verify(ai, times(2)).evaluate(any(), any());
     }
 
@@ -285,35 +285,35 @@ class FollowUpFlowTest {
         submit("initial", "哈希定位");
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         long before = used();
-        db.update("UPDATE ai_budget_usage SET used_units=100000 WHERE usage_date=?", today);
+        db.update("UPDATE ai_cost_usage SET used_micros=1000000 WHERE usage_date=?", today);
         try {
             String response = submit("reply", "链表");
             assertThat(response).contains("AI_BUDGET_EXCEEDED", "参考答案", "event: done")
                     .doesNotContain("event: followup", "event: score");
             assertThat(current().get("status").asText()).isEqualTo("DEGRADED");
             assertThat(submit("reply", "链表")).contains("AI_BUDGET_EXCEEDED");
-            assertThat(used()).isEqualTo(100000);
-            assertThat(db.queryForObject("SELECT reserved_units FROM ai_budget_usage WHERE usage_date=?",
+            assertThat(used()).isEqualTo(1000000);
+            assertThat(db.queryForObject("SELECT reserved_micros FROM ai_cost_usage WHERE usage_date=?",
                     Long.class, today)).isZero();
             verify(ai).evaluate(any(), any());
         } finally {
-            db.update("UPDATE ai_budget_usage SET used_units=? WHERE usage_date=?", before, today);
+            db.update("UPDATE ai_cost_usage SET used_micros=? WHERE usage_date=?", before, today);
         }
     }
 
     @Test
     void reachingBudgetDuringAssessmentScoresWithoutInvitingAnotherReply() throws Exception {
-        long remaining = 100000 - used();
+        long remaining = 1000000 - used();
         doReturn(new AiResult(List.of(new CriterionScore("bucket", 5, "哈希定位", false),
-                new CriterionScore("collision", 0, "", true)), 999, 0, (int) remaining, true, "collision"))
+                new CriterionScore("collision", 0, "", true)), 999, (int) (remaining / 2), 0, true, "collision"))
                 .when(ai).evaluate(any(), any());
         try {
             assertThat(submit("initial", "哈希定位")).contains("event: score").doesNotContain("event: followup");
             assertThat(current().at("/result/totalScore").asDouble()).isEqualTo(3);
-            assertThat(used()).isEqualTo(100000);
+            assertThat(used()).isEqualTo(1000000);
         } finally {
-            db.update("UPDATE ai_budget_usage SET used_units=?, breaker_state='CLOSED', retry_at=NULL WHERE usage_date=?",
-                    100000 - remaining,
+            db.update("UPDATE ai_cost_usage SET used_micros=?, breaker_state='CLOSED', breaker_reason=NULL, retry_at=NULL WHERE usage_date=?",
+                    1000000 - remaining,
                     LocalDate.now(ZoneId.of("Asia/Shanghai")));
         }
     }
@@ -329,11 +329,11 @@ class FollowUpFlowTest {
         long before = used();
         String original = submit("late", "哈希定位");
         assertDegradedOnce(original, "AI_TIMEOUT");
-        assertThat(used() - before).isEqualTo(15);
+        assertThat(used() - before).isEqualTo(60);
         assertThat(current().get("followups")).isEmpty();
         assertThat(current().at("/result/degradedCode").asText()).isEqualTo("AI_TIMEOUT");
         assertDegradedOnce(submit("late", "哈希定位"), "AI_TIMEOUT");
-        assertThat(used() - before).isEqualTo(15);
+        assertThat(used() - before).isEqualTo(60);
         assertThat(finish().get("totalScore").isNull()).isTrue();
         verify(ai).evaluate(any(), any());
     }
@@ -344,9 +344,10 @@ class FollowUpFlowTest {
                 .when(ai).evaluate(any(), any());
         long before = used();
         assertDegradedOnce(submit("timedout", "哈希定位"), "AI_TIMEOUT");
-        assertThat(used() - before).isEqualTo(150);
+        long charge = used() - before;
+        assertThat(charge).isGreaterThan(2048 * 8L);
         assertDegradedOnce(submit("timedout", "哈希定位"), "AI_TIMEOUT");
-        assertThat(used() - before).isEqualTo(150);
+        assertThat(used() - before).isEqualTo(charge);
         verify(ai).evaluate(any(), any());
         assertThat(finish().get("scoreStatus").asText()).isEqualTo("DEGRADED");
     }
@@ -362,7 +363,7 @@ class FollowUpFlowTest {
         assertDegradedOnce(output.toString(StandardCharsets.UTF_8), "AI_TIMEOUT");
         assertDegradedOnce(submit("queued", "哈希定位"), "AI_TIMEOUT");
         assertThat(used()).isEqualTo(before);
-        verifyNoInteractions(ai);
+        verify(ai, never()).evaluate(any(), any());
     }
 
     private void assertDegradedOnce(String stream, String code) {
@@ -429,6 +430,6 @@ class FollowUpFlowTest {
     }
 
     private long used() {
-        return db.queryForObject("SELECT COALESCE(SUM(used_units), 0) FROM ai_budget_usage", Long.class);
+        return db.queryForObject("SELECT COALESCE(SUM(used_micros), 0) FROM ai_cost_usage", Long.class);
     }
 }

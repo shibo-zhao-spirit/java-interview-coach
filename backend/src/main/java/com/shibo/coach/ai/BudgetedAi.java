@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -27,6 +28,8 @@ public class BudgetedAi {
     private final AppProperties properties;
     private final Clock clock;
     private final int failureThreshold;
+    private final long limit;
+    private final long minimum;
 
     public BudgetedAi(AiClient client, PromptBuilder prompts, AiBudgetMapper budget,
                       AppProperties properties, Clock clock,
@@ -37,24 +40,55 @@ public class BudgetedAi {
         this.properties = properties;
         this.clock = clock;
         this.failureThreshold = Math.max(1, failureThreshold);
+        this.limit = AiCost.limit(properties.ai().dailyBudget());
+        this.minimum = estimate(new AiClient.AiRequest(null, null, null, "", List.of(),
+                List.of(), List.of(), "", "", "", 0));
     }
 
     public record Evaluation(AiClient.AiResult result, boolean exhausted) {}
 
+    public boolean mockEnabled() {
+        return client.mockEnabled();
+    }
+
+    public record Status(boolean available, boolean open, String reason) {
+        private static Status ready() { return new Status(true, false, null); }
+        private static Status blocked(String reason) { return new Status(false, true, reason); }
+    }
+
+    public Status status() {
+        if (mockEnabled()) return Status.ready();
+        if (limit <= 0) return Status.blocked("INVALID_BUDGET");
+        Instant now = clock.instant();
+        var ledger = budget.findByDate(day(now));
+        long remaining = limit - (ledger == null ? 0 : ledger.used());
+        if (remaining < minimum) return Status.blocked("BUDGET_EXHAUSTED");
+        if (ledger == null) return Status.ready();
+        if (ledger.retryAt() != null) {
+            if (ledger.probeToken() != null) return Status.blocked("PROBING");
+            if (now.isBefore(ledger.retryAt())) return Status.blocked(ledger.reason());
+            return new Status(true, true, "PROBE_READY");
+        }
+        if (remaining - ledger.reserved() < minimum) return new Status(false, false, "BUDGET_RESERVED");
+        return Status.ready();
+    }
+
+    private LocalDate day(Instant now) {
+        return LocalDate.ofInstant(now, ZoneId.of(properties.timezone()));
+    }
+
     /** 首版单实例：启动时不存在仍在运行的上一进程请求，无法核实的预留按上限保守入账。 */
     @PostConstruct
     void recoverReservations() {
-        budget.recoverReservations(budgetLimit(), clock.instant().plusSeconds(COOLDOWN_SECONDS));
+        if (!mockEnabled()) budget.recoverReservations(limit, clock.instant().plusSeconds(COOLDOWN_SECONDS));
     }
 
     public Optional<Evaluation> evaluate(AiClient.AiRequest request, Consumer<String> tokens) {
-        long limit = budgetLimit();
-        if (limit <= 0) {
-            return Optional.empty();
-        }
+        if (mockEnabled()) return Optional.of(new Evaluation(client.evaluate(request, tokens), false));
+        if (limit < minimum) return Optional.empty();
         Instant now = clock.instant();
-        LocalDate day = LocalDate.ofInstant(now, ZoneId.of(properties.timezone()));
-        long reservation = properties.mockEnabled() ? 150 : estimate(request);
+        LocalDate day = day(now);
+        long reservation = estimate(request);
         String probeToken = UUID.randomUUID().toString();
         boolean probe = budget.reserveProbe(day, reservation, limit, now, probeToken) == 1;
         if (!probe && !reserve(day, reservation, limit)) {
@@ -65,36 +99,26 @@ public class BudgetedAi {
         long actual = reservation;
         boolean success = false;
         boolean openImmediately = false;
+        String reason = "PROVIDER_UNAVAILABLE";
         try {
             result = client.evaluate(request, tokens);
             long usage = (long) result.promptTokens() + result.completionTokens();
             if (result.promptTokens() >= 0 && result.completionTokens() >= 0 && usage > 0) {
-                actual = usage;
+                actual = AiCost.micros(result.promptTokens(), result.completionTokens());
             }
             success = true;
         } catch (AiException ex) {
-            if (ex.usage() >= 0) {
-                actual = ex.usage();
+            if (ex.costMicros() >= 0) {
+                actual = ex.costMicros();
             }
             openImmediately = ex.openImmediately();
+            reason = ex.reason();
             throw ex;
         } finally {
             budget.reconcile(day, reservation, actual, limit, probe, probeToken, success, openImmediately,
-                    failureThreshold, clock.instant().plusSeconds(COOLDOWN_SECONDS));
+                    reason, failureThreshold, clock.instant().plusSeconds(COOLDOWN_SECONDS));
         }
-        return Optional.of(new Evaluation(result, budget.exhausted(day, limit)));
-    }
-
-    private long budgetLimit() {
-        try {
-            long limit = Long.parseLong(properties.ai().dailyBudgetUnits().trim());
-            if (limit == -1 && properties.mockEnabled()) {
-                return Long.MAX_VALUE / 2;
-            }
-            return limit > 0 && limit <= Long.MAX_VALUE / 2 ? limit : 0;
-        } catch (NumberFormatException ex) {
-            return 0;
-        }
+        return Optional.of(new Evaluation(result, !status().available()));
     }
 
     private boolean reserve(LocalDate day, long reservation, long limit) {
@@ -105,9 +129,9 @@ public class BudgetedAi {
         }
     }
 
-    private long estimate(AiClient.AiRequest request) {
+    long estimate(AiClient.AiRequest request) {
         long input = prompts.build(request).stream()
                 .mapToLong(message -> message.get("content").getBytes(StandardCharsets.UTF_8).length).sum();
-        return input + 128 + DeepSeekAiClient.OUTPUT_LIMIT;
+        return AiCost.micros(input + 128, DeepSeekAiClient.OUTPUT_LIMIT);
     }
 }

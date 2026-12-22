@@ -36,14 +36,26 @@ class DeepSeekAiClientTest {
 
     private DeepSeekAiClient newClient(int timeoutSeconds) {
         var endpoint = "http://127.0.0.1:" + provider.getAddress().getPort();
-        var properties = new AppProperties(false, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
-                new AppProperties.Ai(endpoint, "fixture", "unused", timeoutSeconds, "-1"));
-        return new DeepSeekAiClient(properties, new PromptBuilder(json), json);
+        var properties = new AppProperties("Asia/Shanghai", 3, 1, 5, 5, "", 7, false,
+                new AppProperties.Ai(endpoint, "fixture", timeoutSeconds, "1"));
+        return new DeepSeekAiClient(properties, new PromptBuilder(json), json, "fixture-only");
     }
 
     @AfterEach
     void stop() {
         provider.stop(0);
+    }
+
+    @Test
+    void modesDependOnKeyAloneAndSecretsStayOutOfPrintableSettings() {
+        var props = new AppProperties("Asia/Shanghai", 3, 1, 5, 5, "", 7, false, null);
+        var prompts = new PromptBuilder(json);
+        for (var key : new String[]{null, "", "  "}) {
+            assertThat(AiConfiguration.create(key, props, prompts, json).mockEnabled()).isTrue();
+        }
+        var real = AiConfiguration.create("fixture-only", props, prompts, json);
+        assertThat(real.mockEnabled()).isFalse();
+        assertThat(real.toString() + props).doesNotContain("fixture-only");
     }
 
     @Test
@@ -64,7 +76,7 @@ class DeepSeekAiClientTest {
     @Test
     void parsesGeneratedProbeAndTurnSpecificEvidence() {
         respond("""
-                {"kind":"MECHANISM","criteria":[{"code":"a","score":5,"missing":false,"evidence":"原话","evidenceAt":0}],
+                {"kind":"MECHANISM","criteria":[{"code":"a","score":5,"missing":false,"evidence":"不知道","evidenceAt":0}],
                 "probe":{"code":"a","prompt":"缓存更新失败后如何恢复？"},"deepGrade":{"score":4,"evidence":"补充原话"}}
                 """);
         var result = client.evaluate(request, null);
@@ -86,6 +98,15 @@ class DeepSeekAiClientTest {
         assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOf(AiException.class);
     }
 
+    @Test
+    void incompatibleEvidenceCannotBeScoredEvenIfProviderReportsAHighScore() {
+        respond("""
+                {"criteria":[{"code":"a","score":5,"missing":false,"evidenceAt":0,"evidence":"页面上不存在的文字"}]}
+                """);
+        assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOfSatisfying(AiException.class,
+                error -> assertThat(error.costMicros()).isEqualTo(120));
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {402, 429, 503})
     void doesNotRetryAProviderRequest(int status) {
@@ -99,7 +120,7 @@ class DeepSeekAiClientTest {
         });
         assertThatThrownBy(() -> client.evaluate(request, null))
                 .isInstanceOfSatisfying(AiException.class, error -> {
-                    assertThat(error.usage()).isEqualTo(status < 500 ? 0 : -1);
+                    assertThat(error.costMicros()).isEqualTo(status < 500 ? 0 : -1);
                     assertThat(error.openImmediately()).isEqualTo(status == 402);
                 });
         assertThat(requests).hasValue(1);
@@ -122,7 +143,7 @@ class DeepSeekAiClientTest {
         });
         var quick = newClient(1);
         assertThatThrownBy(() -> quick.evaluate(request, null))
-                .isInstanceOfSatisfying(AiException.TimedOut.class, error -> assertThat(error.usage()).isEqualTo(-1));
+                .isInstanceOfSatisfying(AiException.TimedOut.class, error -> assertThat(error.costMicros()).isEqualTo(-1));
         assertThat(requests).hasValue(1);
     }
 

@@ -3,15 +3,14 @@ package com.shibo.coach.ai;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 import static com.shibo.coach.ai.DepthProbes.matches;
 
 /** 本地可重复的关键词模拟。种子题按要点匹配，自定义题支持直接用要点描述验收。 */
-@Component
-@ConditionalOnProperty(name = "app.mock-enabled", havingValue = "true", matchIfMissing = true)
 public class MockAiClient implements AiClient {
+    @Override
+    public boolean mockEnabled() { return true; }
+
     @Override
     public AiResult evaluate(AiRequest req, Consumer<String> tokenConsumer) {
         if (tokenConsumer != null) {

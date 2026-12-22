@@ -60,6 +60,11 @@ final class FollowupPolicy {
                 .sorted(Comparator.comparing(c -> !c.code().equals(result.followupCode()))).toList();
         for (var c : candidates) {
             String prompt = null;
+            if (!result.mock() && c.code().equals(result.followupCode()) && valid(q, result.probe())
+                    && c.code().equals(result.probe().code()) && !repeated(request, result.probe().prompt())
+                    && !normalize(request.currentAnswer()).contains(normalize(result.probe().prompt()))) {
+                prompt = result.probe().prompt();
+            }
             if (result.mock() && a.points().stream().anyMatch(p -> p.code().equals(c.code()) && p.score() > 0)) {
                 prompt = MockRubric.gapPrompt(c.code(),
                         String.join("，", request.historyAnswers()) + "，" + request.currentAnswer());

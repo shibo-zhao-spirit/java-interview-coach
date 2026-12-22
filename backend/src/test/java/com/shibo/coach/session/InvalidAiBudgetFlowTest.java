@@ -1,7 +1,7 @@
 package com.shibo.coach.session;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shibo.coach.ai.DeepSeekAiClient;
+import com.shibo.coach.ai.AiClient;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -22,15 +24,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:invalid-budget;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-        "app.mock-enabled=false", "app.guest-questions-per-session=1",
-        "app.ai.daily-budget-units=not-a-number"
+        "app.guest-questions-per-session=1",
+        "app.ai.daily-budget=not-a-number"
 })
 @AutoConfigureMockMvc
 class InvalidAiBudgetFlowTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
-    @MockitoBean DeepSeekAiClient provider;
+    @MockitoBean AiClient provider;
 
     @Test
     void invalidRealModeBudgetReturnsUnscoredReferenceWithoutCallingProvider() throws Exception {
@@ -57,6 +59,6 @@ class InvalidAiBudgetFlowTest {
         var response = mvc.perform(asyncDispatch(pending)).andExpect(status().isOk()).andReturn();
         assertThat(response.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .contains("event: degraded", "参考答案", "event: done").doesNotContain("event: score");
-        verifyNoInteractions(provider);
+        verify(provider, never()).evaluate(any(), any());
     }
 }

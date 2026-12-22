@@ -63,7 +63,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 points.add(prior);
                 continue;
             }
-            int value = grounded && (result.mock() || !raw.missing() || raw.score() < 3) ? raw.score() : 0;
+            int value = grounded ? raw.score() : 0;
             boolean missing = raw.missing() || value < 3;
             var sources = new ArrayList<Evidence>();
             if (prior != null && prior.sources() != null) {

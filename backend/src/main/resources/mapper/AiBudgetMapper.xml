@@ -2,42 +2,50 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.shibo.coach.mapper.AiBudgetMapper">
     <update id="reserve">
-        MERGE INTO ai_budget_usage d
+        MERGE INTO ai_cost_usage d
         USING (
             SELECT CAST(#{usageDate} AS DATE) AS usage_date,
                    CAST(#{units} AS BIGINT) AS units
         ) s
         ON d.usage_date = s.usage_date
-        WHEN MATCHED AND d.breaker_state = 'CLOSED'
-            AND s.units &lt;= #{limit} - d.used_units - d.reserved_units
-            THEN UPDATE SET reserved_units = d.reserved_units + s.units,
+        WHEN MATCHED AND (d.breaker_state = 'CLOSED' OR d.breaker_reason = 'BUDGET_EXHAUSTED')
+            AND s.units &lt;= #{limit} - d.used_micros - d.reserved_micros
+            THEN UPDATE SET reserved_micros = d.reserved_micros + s.units,
+                            breaker_state = 'CLOSED', breaker_reason = NULL,
                             updated_at = CURRENT_TIMESTAMP
         WHEN NOT MATCHED AND s.units &lt;= #{limit}
-            THEN INSERT (usage_date, reserved_units, used_units, breaker_state, updated_at)
+            THEN INSERT (usage_date, reserved_micros, used_micros, breaker_state, updated_at)
                  VALUES (s.usage_date, s.units, 0, 'CLOSED', CURRENT_TIMESTAMP)
     </update>
 
     <update id="reserveProbe">
-        UPDATE ai_budget_usage
-        SET reserved_units = reserved_units + #{units}, probe_token = #{probeToken},
+        UPDATE ai_cost_usage
+        SET reserved_micros = reserved_micros + #{units}, probe_token = #{probeToken},
             updated_at = CURRENT_TIMESTAMP
         WHERE usage_date = #{usageDate} AND breaker_state = 'OPEN'
             AND probe_token IS NULL AND retry_at &lt;= #{now}
-            AND #{units} &lt;= #{limit} - used_units - reserved_units
+            AND #{units} &lt;= #{limit} - used_micros - reserved_micros
     </update>
 
     <!-- 普通请求即使晚返回，也不能重置其他请求已打开的熔断；仅半开探测可复原。 -->
     <update id="reconcile">
-        UPDATE ai_budget_usage
-        SET reserved_units = reserved_units - #{units}, used_units = used_units + #{actual},
+        UPDATE ai_cost_usage
+        SET reserved_micros = reserved_micros - #{units}, used_micros = used_micros + #{actual},
             breaker_state = CASE
-                WHEN used_units + #{actual} &gt;= #{limit} THEN 'OPEN'
+                WHEN used_micros + #{actual} &gt;= #{limit} THEN 'OPEN'
                 WHEN #{probe} AND #{success} THEN 'CLOSED'
                 WHEN breaker_state = 'OPEN' OR (NOT #{success} AND
                     (#{openImmediately} OR consecutive_failures + 1 &gt;= #{failureThreshold})) THEN 'OPEN'
                 ELSE 'CLOSED' END,
+            breaker_reason = CASE
+                WHEN used_micros + #{actual} &gt;= #{limit} THEN 'BUDGET_EXHAUSTED'
+                WHEN #{probe} AND #{success} THEN NULL
+                WHEN breaker_state = 'OPEN' AND NOT #{probe} THEN breaker_reason
+                WHEN NOT #{success} AND
+                    (#{probe} OR #{openImmediately} OR consecutive_failures + 1 &gt;= #{failureThreshold}) THEN #{reason}
+                ELSE NULL END,
             retry_at = CASE
-                WHEN used_units + #{actual} &gt;= #{limit} THEN NULL
+                WHEN used_micros + #{actual} &gt;= #{limit} THEN NULL
                 WHEN #{probe} AND #{success} THEN NULL
                 WHEN #{probe} THEN #{retryAt}
                 WHEN breaker_state = 'OPEN' THEN retry_at
@@ -51,25 +59,27 @@
                 ELSE consecutive_failures END,
             probe_token = CASE WHEN #{probe} THEN NULL ELSE probe_token END,
             updated_at = CURRENT_TIMESTAMP
-        WHERE usage_date = #{usageDate} AND reserved_units &gt;= #{units}
+        WHERE usage_date = #{usageDate} AND reserved_micros &gt;= #{units}
             <if test="probe">AND probe_token = #{probeToken}</if>
     </update>
 
     <update id="recoverReservations">
-        UPDATE ai_budget_usage
-        SET used_units = used_units + reserved_units, reserved_units = 0,
-            breaker_state = CASE WHEN #{limit} &gt; 0 AND used_units + reserved_units &gt;= #{limit}
+        UPDATE ai_cost_usage
+        SET used_micros = used_micros + reserved_micros, reserved_micros = 0,
+            breaker_state = CASE WHEN #{limit} &gt; 0 AND used_micros + reserved_micros &gt;= #{limit}
                                  THEN 'OPEN' ELSE breaker_state END,
+            breaker_reason = CASE WHEN #{limit} &gt; 0 AND used_micros + reserved_micros &gt;= #{limit}
+                                  THEN 'BUDGET_EXHAUSTED' ELSE breaker_reason END,
             retry_at = CASE
-                WHEN #{limit} &gt; 0 AND used_units + reserved_units &gt;= #{limit} THEN NULL
+                WHEN #{limit} &gt; 0 AND used_micros + reserved_micros &gt;= #{limit} THEN NULL
                 WHEN probe_token IS NOT NULL AND retry_at IS NOT NULL THEN #{retryAt}
                 ELSE retry_at END,
             probe_token = NULL, updated_at = CURRENT_TIMESTAMP
-        WHERE reserved_units &gt; 0 OR probe_token IS NOT NULL
+        WHERE reserved_micros &gt; 0 OR probe_token IS NOT NULL
     </update>
 
-    <select id="exhausted" resultType="boolean">
-        SELECT breaker_state = 'OPEN' OR used_units &gt;= #{limit}
-        FROM ai_budget_usage WHERE usage_date = #{usageDate}
+    <select id="findByDate" resultType="com.shibo.coach.mapper.AiBudgetMapper$Ledger">
+        SELECT used_micros, reserved_micros, breaker_reason, retry_at, probe_token
+        FROM ai_cost_usage WHERE usage_date = #{usageDate}
     </select>
 </mapper>

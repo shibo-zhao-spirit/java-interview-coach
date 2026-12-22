@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.config.AppProperties;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.net.URI;
@@ -24,16 +22,16 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /** DeepSeek 流式评分客户端。 */
-@Component
-@ConditionalOnProperty(name = "app.mock-enabled", havingValue = "false")
 public class DeepSeekAiClient implements AiClient {
     static final int OUTPUT_LIMIT = 2048;
+    private final String apiKey;
     private final AppProperties properties;
     private final PromptBuilder promptBuilder;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
-    public DeepSeekAiClient(AppProperties properties, PromptBuilder promptBuilder, ObjectMapper objectMapper) {
+    DeepSeekAiClient(AppProperties properties, PromptBuilder promptBuilder, ObjectMapper objectMapper, String apiKey) {
+        this.apiKey = apiKey;
         this.properties = properties;
         this.promptBuilder = promptBuilder;
         this.objectMapper = objectMapper;
@@ -45,7 +43,7 @@ public class DeepSeekAiClient implements AiClient {
     @Override
     public AiResult evaluate(AiRequest req, Consumer<String> tokenConsumer) {
         AppProperties.Ai ai = properties.ai();
-        if (ai.apiKey() == null || ai.apiKey().isBlank()) {
+        if (apiKey == null || apiKey.isBlank()) {
             throw new AiException("AI API key is not configured", null, 0, true);
         }
         // 请求一旦发出就可能计费，不在同一笔预算预留中再次发送。
@@ -53,7 +51,7 @@ public class DeepSeekAiClient implements AiClient {
             return requestAndParse(req, ai);
         } catch (IOException | IllegalArgumentException exception) {
             // 请求构造/序列化发生在发送前，未产生用量。
-            throw new AiException("AI request could not be built", exception, 0, true);
+            throw new AiException("AI request could not be built", null, 0, true);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new AiException("AI request interrupted", exception, -1, false);
@@ -69,11 +67,19 @@ public class DeepSeekAiClient implements AiClient {
         body.put("stream_options", Map.of("include_usage", true));
         body.put("max_tokens", OUTPUT_LIMIT);
         body.put("temperature", 0);
+        body.put("enable_thinking", false);
+        body.put("response_format", Map.of("type", "json_object"));
 
+        URI endpoint = URI.create(trimSlash(ai.baseUrl()) + "/chat/completions");
+        boolean localTest = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost());
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) && !localTest
+                || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null) {
+            throw new AiException("Invalid AI endpoint", null, 0, true);
+        }
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(trimSlash(ai.baseUrl()) + "/chat/completions"))
+                .uri(endpoint)
                 .timeout(Duration.ofSeconds(ai.timeoutSeconds()))
-                .header("Authorization", "Bearer " + ai.apiKey())
+                .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build();
@@ -98,10 +104,7 @@ public class DeepSeekAiClient implements AiClient {
         }
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
-            boolean rejected = status == 400 || status == 401 || status == 402 || status == 403 || status == 429;
-            boolean openImmediately = status == 401 || status == 402 || status == 403;
-            throw new AiException("AI service returned HTTP " + status,
-                    null, rejected ? 0 : -1, openImmediately);
+            throw providerError(status, response.body());
         }
 
         StringBuilder content = new StringBuilder();
@@ -121,8 +124,9 @@ public class DeepSeekAiClient implements AiClient {
             try {
                 event = objectMapper.readTree(data);
             } catch (IOException exception) {
-                throw new AiException("Invalid AI stream event", exception, -1, false);
+                throw new AiException("Invalid AI stream event");
             }
+            if (event.hasNonNull("error")) throw providerError(200, data);
             JsonNode choices = event.path("choices");
             if (choices.isArray() && !choices.isEmpty()) {
                 JsonNode delta = choices.get(0).path("delta").path("content");
@@ -137,15 +141,61 @@ public class DeepSeekAiClient implements AiClient {
             }
         }
 
-        long usage = promptTokens >= 0 && completionTokens >= 0 && (long) promptTokens + completionTokens > 0
-                ? (long) promptTokens + completionTokens : -1;
+        long cost = promptTokens >= 0 && completionTokens >= 0 && (long) promptTokens + completionTokens > 0
+                ? AiCost.micros(promptTokens, completionTokens) : -1;
         try {
             if (!done) {
                 throw new AiException("AI response stream ended without DONE");
             }
-            return parseResult(content.toString(), promptTokens, completionTokens);
+            var result = parseResult(content.toString(), promptTokens, completionTokens);
+            validate(req, result);
+            return result;
         } catch (AiException exception) {
-            throw new AiException(exception.getMessage(), exception, usage, false);
+            throw new AiException("Invalid AI response", null, cost, false);
+        }
+    }
+
+    private AiException providerError(int status, String body) {
+        // 只保留固定分类。错误响应可能包含凭据片段，不能透传给调用方或日志。
+        String code = "";
+        try {
+            var data = objectMapper.readTree(body);
+            code = data.path("error").path("code").asText(data.path("code").asText(""));
+        } catch (IOException ignored) {
+            // 非 JSON 响应仍按状态码降级。
+        }
+        if (status == 402 || "Arrearage".equalsIgnoreCase(code) || "insufficient_quota".equalsIgnoreCase(code)) {
+            return new AiException("AI account unavailable", null, 0, true, "INSUFFICIENT_BALANCE");
+        }
+        if (status == 401 || status == 403 || "InvalidApiKey".equalsIgnoreCase(code)) {
+            return new AiException("AI access denied", null, 0, true, "ACCESS_DENIED");
+        }
+        return new AiException("AI service returned HTTP " + status, null,
+                status == 400 || status == 429 ? 0 : -1, false);
+    }
+
+    private static void validate(AiRequest req, AiResult result) {
+        var expected = new java.util.HashSet<>(req.criteria().stream().map(Criterion::code).toList());
+        var answers = new ArrayList<>(req.historyAnswers());
+        answers.add(req.currentAnswer());
+        for (var c : result.criteria()) {
+            if (!expected.remove(c.code()) || c.score() < 0 || c.score() > 5
+                    || c.score() == 5 && c.missing() || c.score() > 0 && c.evidence().isBlank()) {
+                throw new AiException("Invalid criterion");
+            }
+            Integer turn = c.evidenceAt();
+            if (!c.evidence().isBlank() && (turn == null || turn < 0 || turn >= answers.size()
+                    || c.evidence().length() > 200 || !answers.get(turn).contains(c.evidence()))) {
+                throw new AiException("Unverified evidence");
+            }
+        }
+        if (!expected.isEmpty()) throw new AiException("Missing criteria");
+        if (req.deepTarget() != null) {
+            var grade = result.deepGrade();
+            if (grade == null || grade.score() < 0 || grade.score() > 5 || grade.evidence().isBlank()
+                    || grade.evidence().length() > 200 || !req.currentAnswer().contains(grade.evidence())) {
+                throw new AiException("Invalid deep grade");
+            }
         }
     }
 

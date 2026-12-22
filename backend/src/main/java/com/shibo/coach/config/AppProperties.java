@@ -1,14 +1,12 @@
 package com.shibo.coach.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * 应用级配置，全部来自 application.yml / 环境变量。
  */
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
-        boolean mockEnabled,
         String timezone,
         int guestQuestionsPerSession,
         int guestSessionsPerDay,
@@ -19,34 +17,6 @@ public record AppProperties(
         boolean cookieSecure,
         Ai ai) {
 
-    public AppProperties(
-            boolean mockEnabled,
-            String timezone,
-            int guestQuestionsPerSession,
-            int guestSessionsPerDay,
-            int userQuestionsPerSession,
-            int userSessionsPerDay,
-            String questionsPath) {
-        this(mockEnabled, timezone, guestQuestionsPerSession, guestSessionsPerDay,
-                userQuestionsPerSession, userSessionsPerDay, questionsPath, 7, true, Ai.defaults());
-    }
-
-    public AppProperties(
-            boolean mockEnabled,
-            String timezone,
-            int guestQuestionsPerSession,
-            int guestSessionsPerDay,
-            int userQuestionsPerSession,
-            int userSessionsPerDay,
-            String questionsPath,
-            int sessionDays,
-            boolean cookieSecure) {
-        this(mockEnabled, timezone, guestQuestionsPerSession, guestSessionsPerDay,
-                userQuestionsPerSession, userSessionsPerDay, questionsPath, sessionDays,
-                cookieSecure, Ai.defaults());
-    }
-
-    @ConstructorBinding
     public AppProperties {
         if (sessionDays <= 0) {
             sessionDays = 7;
@@ -61,12 +31,11 @@ public record AppProperties(
     public record Ai(
             String baseUrl,
             String model,
-            String apiKey,
             int timeoutSeconds,
-            String dailyBudgetUnits) {
+            String dailyBudget) {
 
         public static Ai defaults() {
-            return new Ai("https://api.deepseek.com", "deepseek-chat", "", 60, "-1");
+            return new Ai("https://dashscope.aliyuncs.com/compatible-mode/v1", "deepseek-v4.1-flash", 60, "");
         }
 
         private Ai withDefaults() {
@@ -74,9 +43,8 @@ public record AppProperties(
             return new Ai(
                     baseUrl == null || baseUrl.isBlank() ? defaults.baseUrl() : baseUrl,
                     model == null || model.isBlank() ? defaults.model() : model,
-                    apiKey == null ? defaults.apiKey() : apiKey,
                     timeoutSeconds <= 0 ? defaults.timeoutSeconds() : timeoutSeconds,
-                    dailyBudgetUnits == null ? defaults.dailyBudgetUnits() : dailyBudgetUnits);
+                    dailyBudget == null ? defaults.dailyBudget() : dailyBudget);
         }
     }
 }

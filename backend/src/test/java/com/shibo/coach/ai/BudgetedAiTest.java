@@ -25,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:costs;MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
 class BudgetedAiTest {
     private static final AiClient.AiRequest REQUEST = new AiClient.AiRequest(null, null, null, "原题",
             List.of(), List.of(), List.of(), "回答", "参考答案", "口述", 5);
@@ -37,15 +37,39 @@ class BudgetedAiTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"-1", "0", "-4", "invalid", "10.5", "999999999999999999999999"})
+    @ValueSource(strings = {"-1", "0", "-4", "invalid", "0.0000001", "999999999999999999999999"})
     void invalidRealBudgetDoesNotCallProvider(String rawBudget) {
         var calls = new AtomicInteger();
         var time = new AdjustableClock("2040-01-10T12:00:00Z");
-        var service = service((req, tokens) -> { calls.incrementAndGet(); return RESULT; }, time, false, rawBudget);
+        var service = service((req, tokens) -> { calls.incrementAndGet(); return RESULT; }, time, rawBudget);
         assertThat(service.evaluate(REQUEST, null)).isEmpty();
         assertThat(calls).hasValue(0);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM ai_budget_usage WHERE usage_date=?",
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ai_cost_usage WHERE usage_date=?",
                 Integer.class, time.day())).isZero();
+    }
+
+    @Test
+    void tinyBudgetBlocksBeforeSendingAndMockNeverTouchesMoney() {
+        var time = new AdjustableClock("2040-01-11T12:00:00Z");
+        var service = service((req, tokens) -> { throw new AssertionError("unexpected call"); }, time, "0.000001");
+        assertThat(service.status()).isEqualTo(new BudgetedAi.Status(false, true, "BUDGET_EXHAUSTED"));
+        assertThat(service.evaluate(REQUEST, null)).isEmpty();
+        var mock = service(new MockAiClient(), time, "0");
+        assertThat(mock.evaluate(REQUEST, null)).isPresent();
+        assertThat(mock.status().available()).isTrue();
+        assertThat(budget.findByDate(time.day())).isNull();
+    }
+
+    @Test
+    void separatesOldTokenLedgerAndChargesInputAndOutputAtDifferentRates() {
+        var time = new AdjustableClock("2040-01-12T12:00:00Z");
+        db.update("INSERT INTO ai_budget_usage (usage_date,used_units) VALUES (?,90000000)", time.day());
+        var service = service((req, tokens) -> RESULT, time, "1");
+        assertThat(AiCost.limit("1")).isEqualTo(1_000_000);
+        assertThat(AiCost.limit("0.012345")).isEqualTo(12_345);
+        assertThat(service.evaluate(REQUEST, null)).isPresent();
+        assertThat(used(time)).isEqualTo(20 * 2 + 10 * 8);
+        assertThat(budget.findByDate(time.day()).reserved()).isZero();
     }
 
     @Test
@@ -67,15 +91,17 @@ class BudgetedAiTest {
                 }
             }
             return RESULT;
-        }, time, true, "3000");
+        }, time, "1");
         for (int i = 0; i < 3; i++) {
             assertThatThrownBy(() -> service.evaluate(REQUEST, null)).isInstanceOf(AiException.class);
         }
-        assertThat(used(time)).isEqualTo(450);
+        assertThat(used(time)).isEqualTo(3 * service.estimate(REQUEST));
         assertThat(state(time)).isEqualTo("OPEN");
         time.advance(299);
+        assertThat(service.status().reason()).isEqualTo("PROVIDER_UNAVAILABLE");
         assertThat(service.evaluate(REQUEST, null)).isEmpty();
         time.advance(1);
+        assertThat(service.status().reason()).isEqualTo("PROBE_READY");
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var probe = pool.submit(() -> service.evaluate(REQUEST, null));
             try {
@@ -86,7 +112,7 @@ class BudgetedAiTest {
                 }
                 for (var denied : callers) assertThat(denied.get(10, TimeUnit.SECONDS)).isTrue();
                 assertThat(calls).hasValue(4);
-                assertThat(db.queryForObject("SELECT probe_token FROM ai_budget_usage WHERE usage_date=?",
+                assertThat(db.queryForObject("SELECT probe_token FROM ai_cost_usage WHERE usage_date=?",
                         String.class, time.day())).isNotBlank();
             } finally {
                 release.countDown();
@@ -94,7 +120,7 @@ class BudgetedAiTest {
             assertThat(probe.get(10, TimeUnit.SECONDS)).isPresent();
         }
         assertThat(state(time)).isEqualTo("CLOSED");
-        assertThat(used(time)).isEqualTo(480);
+        assertThat(used(time)).isEqualTo(3 * service.estimate(REQUEST) + 120);
         assertThat(service.evaluate(REQUEST, null)).isPresent();
         assertThat(calls).hasValue(5);
     }
@@ -107,7 +133,7 @@ class BudgetedAiTest {
         var service = service((req, tokens) -> {
             if (count.incrementAndGet() <= 2) throw new AiException("insufficient funds", null, 0, true);
             return RESULT;
-        }, time, true, "3000");
+        }, time, "1");
         assertThatThrownBy(() -> service.evaluate(REQUEST, null)).isInstanceOf(AiException.class);
         time.advance(300);
         assertThatThrownBy(() -> service.evaluate(REQUEST, null)).isInstanceOf(AiException.class);
@@ -118,7 +144,7 @@ class BudgetedAiTest {
         assertThat(time.day()).isEqualTo(previous.plusDays(1));
         assertThat(service.evaluate(REQUEST, null)).isPresent();
         assertThat(count).hasValue(3);
-        assertThat(db.queryForObject("SELECT breaker_state FROM ai_budget_usage WHERE usage_date=?",
+        assertThat(db.queryForObject("SELECT breaker_state FROM ai_cost_usage WHERE usage_date=?",
                 String.class, previous)).isEqualTo("OPEN");
     }
 
@@ -128,22 +154,26 @@ class BudgetedAiTest {
         var calls = new AtomicInteger();
         var service = service((req, tokens) -> {
             calls.incrementAndGet();
-            return new AiClient.AiResult(List.of(), 0, 100, 50, true, null);
-        }, time, true, "150");
+            return new AiClient.AiResult(List.of(), 0, 10000, 10000, false, null);
+        }, time, "0.1");
         assertThat(service.evaluate(REQUEST, null).orElseThrow().exhausted()).isTrue();
         assertThat(state(time)).isEqualTo("OPEN");
+        assertThat(service.status().reason()).isEqualTo("BUDGET_EXHAUSTED");
         time.advance(3600);
         assertThat(service.evaluate(REQUEST, null)).isEmpty();
         assertThat(calls).hasValue(1);
+        time.advance(24 * 3600);
+        assertThat(service.status().available()).isTrue();
+        assertThat(service.evaluate(REQUEST, null)).isPresent();
     }
 
     @Test
     void abandonedProbeIsChargedOnceAndOldProbeCannotChangeNewLease() {
         var time = new AdjustableClock("2040-05-10T12:00:00Z");
         var day = time.day();
-        db.update("INSERT INTO ai_budget_usage(usage_date, reserved_units, breaker_state, retry_at, probe_token)"
+        db.update("INSERT INTO ai_cost_usage(usage_date, reserved_micros, breaker_state, retry_at, probe_token)"
                 + " VALUES(?,150,'OPEN',?,'old')", day, java.sql.Timestamp.from(time.instant()));
-        var service = service((req, tokens) -> RESULT, time, true, "3000");
+        var service = service((req, tokens) -> RESULT, time, "1");
         service.recoverReservations();
         service.recoverReservations();
         assertThat(used(time)).isEqualTo(150);
@@ -151,9 +181,9 @@ class BudgetedAiTest {
         assertThat(budget.reserveProbe(day, 150, 3000, time.instant(), "new")).isZero();
         time.advance(1);
         assertThat(budget.reserveProbe(day, 150, 3000, time.instant(), "new")).isEqualTo(1);
-        assertThat(budget.reconcile(day, 150, 30, 3000, true, "old", true, false, 3,
+        assertThat(budget.reconcile(day, 150, 30, 3000, true, "old", true, false, "PROVIDER_UNAVAILABLE", 3,
                 time.instant().plusSeconds(300))).isZero();
-        assertThat(budget.reconcile(day, 150, 30, 3000, true, "new", true, false, 3,
+        assertThat(budget.reconcile(day, 150, 30, 3000, true, "new", true, false, "PROVIDER_UNAVAILABLE", 3,
                 time.instant().plusSeconds(300))).isEqualTo(1);
         assertThat(state(time)).isEqualTo("CLOSED");
         assertThat(used(time)).isEqualTo(180);
@@ -163,8 +193,9 @@ class BudgetedAiTest {
     void concurrentFirstReservationsDoNotOverspend() throws Exception {
         var time = new AdjustableClock("2040-06-10T12:00:00Z");
         var begin = new CountDownLatch(1);
-        var service = service((req, tokens) -> new AiClient.AiResult(List.of(), 0, 100, 50, true, null),
-                time, true, "450");
+        long cap = service((req, tokens) -> RESULT, time, "1").estimate(REQUEST) * 3;
+        var service = service((req, tokens) -> new AiClient.AiResult(List.of(), 0, -1, -1, false, null),
+                time, java.math.BigDecimal.valueOf(cap, 6).toPlainString());
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var results = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
             for (int i = 0; i < 12; i++) {
@@ -178,25 +209,25 @@ class BudgetedAiTest {
             for (var f : results) if (f.get(10, TimeUnit.SECONDS)) accepted++;
             assertThat(accepted).isEqualTo(3);
         }
-        assertThat(used(time)).isEqualTo(450);
+        assertThat(used(time)).isEqualTo(cap);
         assertThat(state(time)).isEqualTo("OPEN");
-        assertThat(db.queryForObject("SELECT reserved_units FROM ai_budget_usage WHERE usage_date=?",
+        assertThat(db.queryForObject("SELECT reserved_micros FROM ai_cost_usage WHERE usage_date=?",
                 Long.class, time.day())).isZero();
     }
 
-    private BudgetedAi service(AiClient ai, Clock clock, boolean mock, String limit) {
+    private BudgetedAi service(AiClient ai, Clock clock, String limit) {
         return new BudgetedAi(ai, new PromptBuilder(json), budget,
-                new AppProperties(mock, "Asia/Shanghai", 3, 2, 5, 3, "", 7, false,
-                        new AppProperties.Ai(null, null, "", 3, limit)), clock, 3);
+                new AppProperties("Asia/Shanghai", 3, 1, 5, 5, "", 7, false,
+                        new AppProperties.Ai(null, null, 3, limit)), clock, 3);
     }
 
     private String state(AdjustableClock clock) {
-        return db.queryForObject("SELECT breaker_state FROM ai_budget_usage WHERE usage_date=?",
+        return db.queryForObject("SELECT breaker_state FROM ai_cost_usage WHERE usage_date=?",
                 String.class, clock.day());
     }
 
     private long used(AdjustableClock clock) {
-        return db.queryForObject("SELECT used_units FROM ai_budget_usage WHERE usage_date=?",
+        return db.queryForObject("SELECT used_micros FROM ai_cost_usage WHERE usage_date=?",
                 Long.class, clock.day());
     }
 

@@ -2,6 +2,9 @@ export interface Config {
   activeSessionId: string | null
   remainingSessionsToday: number
   mockEnabled: boolean
+  aiAvailable: boolean
+  aiBreakerOpen: boolean
+  aiBreakerReason: string | null
   guestQuestionsPerSession: number
   guestSessionsPerDay: number
   userQuestionsPerSession: number

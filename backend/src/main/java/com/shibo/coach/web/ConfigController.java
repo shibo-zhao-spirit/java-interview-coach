@@ -1,5 +1,6 @@
 package com.shibo.coach.web;
 
+import com.shibo.coach.ai.BudgetedAi;
 import com.shibo.coach.auth.AuthSessionService;
 import com.shibo.coach.config.AppProperties;
 import com.shibo.coach.session.SessionService;
@@ -22,9 +23,11 @@ public class ConfigController {
     private final AppProperties properties;
     private final AuthSessionService authSessions;
     private final SessionService sessions;
+    private final BudgetedAi ai;
 
     public ConfigController(AppProperties properties, AuthSessionService authSessions,
-                            SessionService sessions) {
+                            SessionService sessions, BudgetedAi ai) {
+        this.ai = ai;
         this.properties = properties;
         this.authSessions = authSessions;
         this.sessions = sessions;
@@ -48,8 +51,9 @@ public class ConfigController {
                 }
             }
         }
+        var status = ai.status();
         return new ConfigResponse(
-                properties.mockEnabled(),
+                ai.mockEnabled(), status.available(), status.open(), status.reason(),
                 properties.timezone(),
                 properties.guestQuestionsPerSession(),
                 properties.guestSessionsPerDay(),
@@ -61,6 +65,9 @@ public class ConfigController {
 
     public record ConfigResponse(
             boolean mockEnabled,
+            boolean aiAvailable,
+            boolean aiBreakerOpen,
+            String aiBreakerReason,
             String timezone,
             int guestQuestionsPerSession,
             int guestSessionsPerDay,

@@ -123,13 +123,13 @@ public class AnswerService {
         String phase = q.getFollowUpCount() < FollowupPolicy.limit(session.getUserId(), q.getSortOrder())
                 ? "ASSESSING" : "SCORING";
         if (questions.markProcessing(q.getId(), q.getAnswerVersion(), phase,
-                properties.mockEnabled(), answer.getCreatedAt()) != 1) {
+                ai.mockEnabled(), answer.getCreatedAt()) != 1) {
             throw notAnswerable();
         }
         answers.insert(answer);
         q.setAnswerVersion(q.getAnswerVersion() + 1);
         q.setProcessingPhase(phase);
-        q.setMock(properties.mockEnabled());
+        q.setMock(ai.mockEnabled());
         return new Prepared(q, answer, history, prompts, session.getUserId(), false);
     }
 
@@ -184,7 +184,10 @@ public class AnswerService {
                 snapshot.maxScore(), deepTarget);
         var evaluation = ai.evaluate(request, writer::token);
         if (evaluation.isEmpty()) {
-            degrade(q, snapshot, writer, "AI_BUDGET_EXCEEDED");
+            var status = ai.status();
+            boolean serviceFailure = status.open() && !status.available()
+                    && !"BUDGET_EXHAUSTED".equals(status.reason()) && !"INVALID_BUDGET".equals(status.reason());
+            degrade(q, snapshot, writer, serviceFailure ? "AI_UNAVAILABLE" : "AI_BUDGET_EXCEEDED");
             return;
         }
         var response = evaluation.get();

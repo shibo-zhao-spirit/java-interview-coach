@@ -24,7 +24,7 @@ export POSTGRES_DB=coach_v3_check POSTGRES_USER=coach_v3
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export DB_URL="jdbc:postgresql://db:5432/$POSTGRES_DB"
 export DB_USERNAME="$POSTGRES_USER" DB_PASSWORD="$POSTGRES_PASSWORD"
-export APP_MOCK_ENABLED=true DEEPSEEK_API_KEY=''
+export AI_API_KEY=''
 coach_compose() {
   docker compose --env-file /dev/null -f docker-compose.yml -p "${project:?}" "$@"
 }

@@ -45,9 +45,9 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 见 `.env.example`。
 
-- `APP_MOCK_ENABLED=true` 使用本地关键词模拟，无需 DeepSeek Key。页面和事件标记模拟评分。种子题按关键词匹配，自定义题可直接用评分点描述验证流程。
-- `APP_MOCK_ENABLED=false` 时调用 DeepSeek。将 Key 设置在环境变量 `DEEPSEEK_API_KEY` 中；不要将 Key 写入仓库。DeepSeek 使用 `DEEPSEEK_BASE_URL` 配置 API 地址，默认值见 `.env.example`。
-- `AI_DAILY_BUDGET_UNITS` 以 token 计，按上海自然日统计。仅 Mock 模式支持 `-1` 不限量；真实模式必须配置正整数，未配置、`0` 或无效值直接展示参考答案，不外呼。每次 Mock 预留 150，真实调用预留输入估算和输出上限，有可信用量则按实际 token 结算；已发出但用量不明按预留计入，不自动重发。Token 预留是保守估算，不是供应商账单。
+- 真实模型接入、虚拟机重启、五题脚本、预算熔断和恢复命令见 [DeepSeek 验收指南](docs/DEEPSEEK-ACCEPTANCE.md)。
+- 仅从后端进程环境读取 `AI_API_KEY`。无密钥自动使用本地 mock，配置非空密钥后启用百炼兼容客户端。模型地址和名称使用 `AI_BASE_URL`、`AI_MODEL`。
+- `AI_DAILY_BUDGET=1` 表示全应用每日人民币预算 1 元。按[百炼北京忙时原价](https://help.aliyun.com/zh/model-studio/deepseek-v4-1-flash)估算，每个输入 Token 2 微元、输出 Token 8 微元，按北京时间自然日记账。无效预算禁止真实外呼，mock 不使用金额账本。配置接口返回 `aiAvailable`、`aiBreakerOpen`、`aiBreakerReason`。
 - 模型连续失败（默认 3 次，可设 `AI_BREAKER_FAILURE_THRESHOLD`）触发熔断；余额不足或凭证被拒会立即熔断。5 分钟后只允许一个半开探测；成功关闭，失败重新冷却。日预算耗尽不探测，上海零点启用新账本。单实例重启会把遗留预留一次性计入用量。
 - 回答接口为 `POST /api/v1/sessions/{id}/questions/{questionId}/answers`，请求带 `Idempotency-Key` 和 `answerText`。追答还要带当前 `followupId`，这样可以在不同追问中提交相同文字。见 [回答、恢复和报告协议](docs/SSE-EVENTS.md)。
 
@@ -96,9 +96,9 @@ npm run build
 
 ### 模块 9 浏览器验收
 
-本次使用 Chrome、Vite、Spring Boot 和独立的 PostgreSQL 16.16 空库，Flyway 成功执行 V1–V7。仅在本机回环地址的 HTTP 验收环境中设置 `APP_COOKIE_SECURE=false` 和 `APP_MOCK_ENABLED=true`。未调用付费模型，未验证 Docker Compose 部署和真实模型评分准确率。
+本次使用 Chrome、Vite、Spring Boot 和独立的 PostgreSQL 16.16 空库，Flyway 成功执行 V1–V7。仅在本机回环地址的 HTTP 验收环境中设置 `APP_COOKIE_SECURE=false` 并清空 `AI_API_KEY`。未调用付费模型，未验证 Docker Compose 部署和真实模型评分准确率。
 
 1. 注册测试账号，退出后重新登录，选择 JVM 建立 5 题练习。初答后在追问中刷新，核对原题、回答和追问，确认没有重发答案。练习中切换到历史记录再返回，草稿仍在。
 2. 初答和后续追问均使用未覆盖要点的回答。在本轮结算前检查错题没有报告入口。结算后从历史记录重开报告，核对轮次 ID 和完整报告内容。再从错题本定位到对应题目，确认移除后重新进入列表检查结果。
-3. 为快速覆盖边界情况，验收进程单独设置 `API_BURST_WINDOW_SECONDS=4`、`API_BURST_ANSWER_LIMIT=5`、`AI_DAILY_BUDGET_UNITS=2250`。触发 429 后核对倒计时和草稿，等待后手动提交。首轮 15 次 Mock 评估用完预算后，再完成登录用户 5 题和游客 3 题，核对参考答案和未评分报告。
+3. 为快速覆盖限流边界，验收进程单独设置 `API_BURST_WINDOW_SECONDS=4`、`API_BURST_ANSWER_LIMIT=5`。触发 429 后核对倒计时和草稿，等待后手动提交。金额预算验证见 [DeepSeek 验收指南](docs/DEEPSEEK-ACCEPTANCE.md)。
 4. 验收时将历史和错题请求的 `limit` 分别设为 1 和 2，使用真实响应中的 `nextCursor` 加载后续记录。工作台默认使用后端页大小。

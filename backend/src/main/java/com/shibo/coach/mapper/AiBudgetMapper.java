@@ -21,9 +21,11 @@ public interface AiBudgetMapper {
                   @Param("probe") boolean probe, @Param("probeToken") String probeToken,
                   @Param("success") boolean success,
                   @Param("openImmediately") boolean openImmediately,
-                  @Param("failureThreshold") int failureThreshold, @Param("retryAt") Instant retryAt);
+                  @Param("reason") String reason, @Param("failureThreshold") int failureThreshold, @Param("retryAt") Instant retryAt);
 
     int recoverReservations(@Param("limit") long limit, @Param("retryAt") Instant retryAt);
 
-    boolean exhausted(@Param("usageDate") LocalDate usageDate, @Param("limit") long limit);
+    record Ledger(long used, long reserved, String reason, Instant retryAt, String probeToken) {}
+
+    Ledger findByDate(@Param("usageDate") LocalDate usageDate);
 }

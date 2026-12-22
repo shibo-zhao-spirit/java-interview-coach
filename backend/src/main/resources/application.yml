@@ -29,7 +29,6 @@ management:
     health:
       show-details: never
 app:
-  mock-enabled: ${APP_MOCK_ENABLED:true}
   timezone: Asia/Shanghai
   guest-questions-per-session: 3
   guest-sessions-per-day: 1
@@ -45,8 +44,7 @@ app:
     login-limit: ${API_BURST_LOGIN_LIMIT:8}
   ai:
     breaker-failure-threshold: ${AI_BREAKER_FAILURE_THRESHOLD:3}
-    daily-budget-units: ${AI_DAILY_BUDGET_UNITS:-1}
-    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
-    model: ${DEEPSEEK_MODEL:deepseek-chat}
-    api-key: ${DEEPSEEK_API_KEY:}
+    daily-budget: ${AI_DAILY_BUDGET:}
+    base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    model: ${AI_MODEL:deepseek-v4.1-flash}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:60}

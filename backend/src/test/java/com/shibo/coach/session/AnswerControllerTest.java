@@ -11,6 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.shibo.coach.ai.AiClient;
+import com.shibo.coach.ai.AiException;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.UUID;
@@ -31,6 +38,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @AutoConfigureMockMvc
 class AnswerControllerTest {
 
+    @MockitoSpyBean private AiClient ai;
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -82,12 +90,13 @@ class AnswerControllerTest {
         CreatedSession created = createGuestSession(ip, category);
         String questionId = created.currentQuestionId();
         String key = "answer-" + UUID.randomUUID();
+        long before = totalCostMicros();
 
         completeStream(postAnswer(ip, created.guestCookie(), created.sessionId(),
                 questionId, key, "核心要点，用于首次评分。"));
 
         long submissionsBeforeReplay = answerCount(created.sessionQuestionId());
-        long budgetBeforeReplay = usedUnitsToday();
+        long budgetBeforeReplay = totalCostMicros();
 
         String replayBody = completeStream(postAnswer(ip, created.guestCookie(),
                         created.sessionId(), questionId, key, "重放请求中的正文不会替换原回答。"));
@@ -96,7 +105,8 @@ class AnswerControllerTest {
         assertTrue(replayBody.contains("event: done"), replayBody);
         assertEquals(1, submissionsBeforeReplay);
         assertEquals(submissionsBeforeReplay, answerCount(created.sessionQuestionId()));
-        assertEquals(budgetBeforeReplay, usedUnitsToday());
+        assertEquals(before, budgetBeforeReplay);
+        assertEquals(budgetBeforeReplay, totalCostMicros());
     }
 
     @Test
@@ -187,19 +197,12 @@ class AnswerControllerTest {
         String path = "/api/v1/sessions/" + created.sessionId();
         Cookie guest = created.guestCookie();
         String questionId = created.sessionQuestionId();
+        doThrow(new AiException("unavailable")).when(ai)
+                .evaluate(argThat(r -> "模拟服务失败".equals(r.currentAnswer())), any());
         for (int i = 0; i < 3; i++) {
-            if (i == 1) {
-                jdbcTemplate.update("UPDATE ai_budget_usage SET breaker_state='OPEN'");
-            }
-            try {
-                String events = completeStream(postAnswer(ip, guest, created.sessionId(),
-                        questionId, "answer-" + i, "核心要点"));
-                assertTrue(events.contains(i == 1 ? "event: degraded" : "event: score"));
-            } finally {
-                if (i == 1) {
-                    jdbcTemplate.update("UPDATE ai_budget_usage SET breaker_state='CLOSED'");
-                }
-            }
+            String events = completeStream(postAnswer(ip, guest, created.sessionId(),
+                    questionId, "answer-" + i, i == 1 ? "模拟服务失败" : "核心要点"));
+            assertTrue(events.contains(i == 1 ? "event: degraded" : "event: score"));
             MvcResult next = mockMvc.perform(post(path + "/questions/" + questionId + "/next")
                     .cookie(guest).with(remote(ip))).andExpect(status().isOk()).andReturn();
             questionId = json(next).at("/currentQuestion/id").asText();
@@ -333,9 +336,9 @@ class AnswerControllerTest {
         return count == null ? 0 : count;
     }
 
-    private long usedUnitsToday() {
+    private long totalCostMicros() {
         Long used = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(SUM(used_units), 0) FROM ai_budget_usage",
+                "SELECT COALESCE(SUM(used_micros), 0) FROM ai_cost_usage",
                 Long.class);
         return used == null ? 0 : used;
     }

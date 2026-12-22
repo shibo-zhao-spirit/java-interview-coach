@@ -130,7 +130,7 @@ class BurstLimiterFlowTest {
         mvc.perform(get(path).cookie(cookie)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentQuestion.answers.length()").value(1));
         verify(ai).evaluate(any(), any());
-        assertThat(used() - before).isEqualTo(15);
+        assertThat(used() - before).isEqualTo(60);
         clock.now.set(START.plusSeconds(17));
         var allowed = mvc.perform(answer(ip, answerPath, cookie, "second", followupAnswer))
                 .andExpect(status().isOk()).andReturn();
@@ -188,7 +188,7 @@ class BurstLimiterFlowTest {
     }
 
     private long used() {
-        return db.queryForObject("SELECT COALESCE(SUM(used_units), 0) FROM ai_budget_usage", Long.class);
+        return db.queryForObject("SELECT COALESCE(SUM(used_micros), 0) FROM ai_cost_usage", Long.class);
     }
 
     private UUID seedQuestion() {
