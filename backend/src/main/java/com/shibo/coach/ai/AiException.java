@@ -23,8 +23,7 @@ public class AiException extends RuntimeException {
 
     public enum Issue {
         INVALID_JSON, MISSING_FIELD, INVALID_TYPE, INVALID_SCORE, INVALID_CRITERIA,
-        EVIDENCE_MISMATCH, EVIDENCE_TOO_LONG, AMBIGUOUS_SOURCE, REUSED_EVIDENCE, INVALID_DEEP_GRADE,
-        OUTPUT_TRUNCATED
+        REUSED_EVIDENCE, INVALID_DEEP_GRADE, OUTPUT_TRUNCATED
     }
 
     /** 仅保存固定原因和由本地代码构造的字段路径，不保留上游报文或 Jackson 异常。 */

@@ -33,9 +33,12 @@ final class FollowupPolicy {
         if (turn >= Assessment.MAX_FOLLOWUPS || turn > 0 && a.mode() != Mode.GAP && a.mode() != null) {
             return new Decision(a, null);
         }
-        var missing = a.points().stream().filter(Assessment.Point::missing).map(Assessment.Point::code).toList();
+        // 无可靠评分不等于候选人漏答，不能单凭它发起追问或判为满分。
+        var missing = a.points().stream().filter(p -> p.score() != null && p.missing())
+                .map(Assessment.Point::code).toList();
         QuestionKind kind = kind(q, result);
         if (missing.isEmpty()) {
+            if (a.points().stream().anyMatch(p -> p.score() == null)) return new Decision(a, null);
             if (turn == 0 && kind == QuestionKind.BASIC) {
                 return new Decision(a.withMode(Mode.BASIC_COMPLETE, null), null);
             }
@@ -46,7 +49,7 @@ final class FollowupPolicy {
             return new Decision(a, null);
         }
         boolean basic = turn == 0 && kind == QuestionKind.BASIC;
-        if (basic && a.points().stream().allMatch(p -> p.evidence().isBlank())) {
+        if (basic && a.points().stream().filter(p -> p.score() != null).allMatch(p -> p.score() == 0 && p.evidence().isBlank())) {
             String prompt = q.prompt().toLowerCase(Locale.ROOT);
             String direction = prompt.contains("hashcode") ? "哈希冲突"
                     : prompt.contains("final") ? "被修饰的对象" : "这个概念的使用场景";

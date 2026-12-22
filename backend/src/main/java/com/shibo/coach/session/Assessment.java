@@ -19,7 +19,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
 
     record Evidence(int turn, String quote) {}
 
-    record Point(String code, String description, int weight, int score, String evidence,
+    record Point(String code, String description, int weight, Integer score, String evidence,
                  boolean missing, boolean supplemented, Integer supplementedAt, Integer evidenceAt,
                  String deepEvidence, List<Evidence> sources) {
     }
@@ -35,7 +35,8 @@ record Assessment(List<Point> points, Mode mode, String target) {
         }
         Map<String, CriterionScore> byCode = new HashMap<>();
         for (var score : result.criteria()) {
-            if (score == null || score.evidence() == null || score.score() < 0 || score.score() > 5
+            if (score == null || score.evidence() == null
+                    || score.score() != null && (score.score() < 0 || score.score() > 5)
                     || byCode.put(score.code(), score) != null) {
                 throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria");
             }
@@ -53,6 +54,13 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 continue;
             }
             if (raw == null || criterion.weight() <= 0) throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria");
+            if (raw.score() == null) {
+                // 缺分且补评没能恢复：沿用已有评价。明确表示不会时可判零，其他情形不猜分。
+                Integer inferred = turn == 0 && (raw.missing() || declined(request.currentAnswer())) ? 0 : null;
+                points.add(prior != null ? prior : new Point(criterion.code(), criterion.description(),
+                        criterion.weight(), inferred, "", true, false, null, null, null, List.of()));
+                continue;
+            }
             String quote = raw.evidence().strip();
             boolean grounded = validQuote(request.currentAnswer(), quote, result.mock())
                     && (raw.evidenceAt() == null || raw.evidenceAt() == turn);
@@ -60,11 +68,12 @@ record Assessment(List<Point> points, Mode mode, String target) {
             if (!result.mock() && grounded && quoteUses.merge(quote, 1, Integer::sum) > 2) {
                 throw new InvalidOutput(Issue.REUSED_EVIDENCE, "criteria.evidence", quote.length());
             }
-            if (prior != null && !grounded) {
+            boolean cleared = !result.mock() && raw.evidenceUnavailable() && quote.isEmpty();
+            if (prior != null && !grounded && !cleared) {
                 points.add(prior);
                 continue;
             }
-            int value = grounded ? raw.score() : 0;
+            int value = grounded || cleared ? raw.score() : 0;
             boolean missing = raw.missing() || value < 3;
             var sources = new ArrayList<Evidence>();
             if (prior != null && prior.sources() != null) {
@@ -74,7 +83,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 sources.add(new Evidence(prior.evidenceAt() == null ? 0 : prior.evidenceAt(), prior.evidence()));
             }
             if (grounded) addEvidence(sources, turn, quote);
-            Integer supplementedAt = !missing && turn > 0 ? turn : null;
+            Integer supplementedAt = grounded && !missing && turn > 0 ? turn : null;
             points.add(new Point(criterion.code(), criterion.description(), criterion.weight(), value,
                     grounded ? sources.getLast().quote() : "", missing, supplementedAt != null, supplementedAt,
                     grounded ? turn : null, null, List.copyOf(sources)));
@@ -108,16 +117,21 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 && !SCORE_REQUEST.matcher(quote).find();
     }
 
+    private static boolean declined(String answer) {
+        return answer.strip().matches("(我)?(暂时|还)?(不知道|不会|不清楚|答不出|没想好|不确定|想不到|没学过|没了解过)(了|来|怎么答)?[。！!，, ]*");
+    }
+
     private static Point gradeDepth(Point prior, String answer, DeepGrade grade, boolean mock) {
-        if (answer.strip().matches("(我)?(暂时|还)?(不知道|不会|不清楚|答不出|没想好|不确定|想不到|没学过|没了解过)(了|来|怎么答)?[。！!，, ]*")) {
+        if (declined(answer)) {
             grade = new DeepGrade(3, answer.strip());
         }
+        if (grade != null && grade.score() == null) return prior;
         if (grade == null || grade.score() < 0 || grade.score() > 5
-                || !validQuote(answer, grade.evidence(), mock)) {
+                || !grade.evidence().isEmpty() && !validQuote(answer, grade.evidence(), mock)) {
             throw new InvalidOutput(Issue.INVALID_DEEP_GRADE, "deepGrade.evidence");
         }
         return new Point(prior.code(), prior.description(), prior.weight(), grade.score(),
-                prior.evidence(), grade.score() < 3, false, null, 0, grade.evidence(), prior.sources());
+                prior.evidence(), grade.score() < 3, false, null, prior.evidenceAt(), grade.evidence(), prior.sources());
     }
 
     // 旧报告只保存评分点数组，新报告同时保存追问路径。
@@ -133,10 +147,14 @@ record Assessment(List<Point> points, Mode mode, String target) {
         return mode == Mode.HINT_ANSWERED || mode == Mode.HINT_MISSED;
     }
 
+    int scoredMax() {
+        return points.stream().filter(p -> p.score() != null).mapToInt(Point::weight).sum();
+    }
+
     double totalScore() {
-        int weighted = points.stream().mapToInt(p -> p.weight() * p.score()).sum();
+        int weighted = points.stream().filter(p -> p.score() != null).mapToInt(p -> p.weight() * p.score()).sum();
         if (hinted()) {
-            weighted = Math.min(weighted, 3 * points.stream().mapToInt(Point::weight).sum());
+            weighted = Math.min(weighted, 3 * scoredMax());
         }
         return weighted / 5.0;
     }

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -156,19 +157,49 @@ class ProviderFlowTest {
                 : status == 0 ? "stage=UPSTREAM reason=AI_TIMEOUT" : "stage=UPSTREAM reason=UPSTREAM_ERROR");
     }
 
+    @Test
+    void missingScoreRetriesOnlyOnceAndReplaysWithoutChargingAgain(CapturedOutput output) throws Exception {
+        respond(200, "", """
+                {"kind":"BASIC","criteria":[{"code":"safety","missing":false,"evidence":"使用并发集合"}]}
+                """, """
+                {"criteria":[{"code":"safety","score":4,"missing":false,"evidence":"使用并发集合","evidenceAt":0}]}
+                """);
+        String scored = submit("half", "使用并发集合");
+        assertThat(scored).contains("event: score", "\"totalScore\":4.0").doesNotContain("event: degraded");
+        assertThat(submit("half", "使用并发集合")).contains("event: score");
+        assertThat(payload.get().at("/messages/0/content").asText()).contains("补评", "score 必填", "80字");
+        assertThat(used()).isEqualTo(720);
+        assertThat(calls).hasValue(2);
+        assertThat(output.getAll()).contains("SCORE_RETRY").doesNotContain(marker, "使用并发集合");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"208,true", "120,false"})
+    void imperfectQuoteRetainsProviderScore(int length, boolean matches, CapturedOutput output) throws Exception {
+        String quote = "答".repeat(length);
+        respond(200, "", """
+                {"kind":"BASIC","criteria":[{"code":"safety","score":4,"missing":false,"evidence":"%s","evidenceAt":0}]}
+                """.formatted(quote));
+        String scored = submit("initial", matches ? quote : "错误示例");
+        assertThat(scored).contains("event: score", "\"score\":4", "\"totalScore\":4.0")
+                .doesNotContain(quote, "event: degraded");
+        if (matches) assertThat(scored).contains("\"evidence\":\"" + "答".repeat(80) + "\"");
+        else assertThat(scored).contains("\"evidence\":\"\"", "\"evidenceAt\":null", "\"sources\":[]");
+        assertThat(output.getAll()).contains(matches ? "EVIDENCE_TRUNCATED" : "EVIDENCE_CLEARED")
+                .doesNotContain(quote, marker);
+        assertThat(calls).hasValue(1);
+        assertThat(used()).isEqualTo(360);
+    }
+
     @ParameterizedTest
     @CsvSource({
             "null,MISSING_FIELD,deepGrade,-1",
-            "'{\"score\":4}',MISSING_FIELD,deepGrade.evidence,-1",
             "'{\"score\":\"4\",\"evidence\":\"ok\"}',INVALID_TYPE,deepGrade.score,-1",
-            "'{\"score\":6,\"evidence\":\"ok\"}',INVALID_SCORE,deepGrade.score,-1",
-            "'{\"score\":4,\"evidence\":\"线程不安全\"}',EVIDENCE_MISMATCH,deepGrade.evidence,5",
-            "long,EVIDENCE_TOO_LONG,deepGrade.evidence,201"
+            "'{\"score\":6,\"evidence\":\"ok\"}',INVALID_SCORE,deepGrade.score,-1"
     })
     void invalidDepthFailsOnceWithRedactedField(String grade, String reason, String field, int length,
                                                 CapturedOutput output) throws Exception {
         String answer = "独立作答标记" + "甲".repeat(201);
-        if (grade.equals("long")) grade = json.writeValueAsString(Map.of("score", 5, "evidence", "甲".repeat(201)));
         respond(200, "", """
                 {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
                  "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
@@ -184,8 +215,7 @@ class ProviderFlowTest {
                 .doesNotContain(marker, "独立作答标记", "独立响应标记", "线程不安全");
     }
 
-    @Test
-    void memberRoundScoresFourFollowupsAndOneDirectAnswer(CapturedOutput output) throws Exception {
+    private JsonNode newMemberRound() throws Exception {
         String category = UUID.randomUUID().toString();
         for (int i = 0; i < 5; i++) {
             UUID id = UUID.randomUUID();
@@ -207,6 +237,132 @@ class ProviderFlowTest {
         var view = json.readTree(mvc.perform(post("/api/v1/sessions").cookie(cookie).header("Idempotency-Key", category)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("category", category))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
+        return view;
+    }
+
+    @Test
+    void partialWrongUnknownAndRecoveredScoresAllSettleInOneMemberRound(CapturedOutput output) throws Exception {
+        var view = newMemberRound();
+        String url = "/api/v1/sessions/" + view.path("id").asText();
+        String bucket = """
+                {"code":"bucket","score":5,"missing":false,"evidence":"哈希定位"}""";
+        String chain = """
+                {"code":"collision","score":5,"missing":false,"evidence":"链表"}""";
+        String missed = """
+                {"code":"collision","score":0,"missing":true,"evidence":""}""";
+        String unknown = """
+                {"code":"bucket","score":0,"missing":true,"evidence":""}""";
+        String wrong = unknown.replace("\"evidence\":\"\"", "\"evidence\":\"随机定位\"");
+        String basic = "{\"kind\":\"BASIC\",\"criteria\":[";
+        String longQuote = "甲".repeat(208);
+        String fabricated = "乙".repeat(120);
+        respond(200, "",
+                basic + bucket + "," + missed + "]}",
+                basic + chain.replace("链表", "链，表") + "]}",
+                basic + wrong + "," + missed + "]}",
+                basic + unknown + "," + missed + "]}",
+                basic + unknown + "," + missed + "]}",
+                basic + unknown + "," + missed + "]}",
+                basic + bucket.replace("\"score\":5,", "") + "," + chain + "]}",
+                basic + bucket + "," + missed + "]}",
+                basic + bucket.replace("哈希定位", longQuote) + "," + chain.replace("链表", fabricated) + "]}");
+        String[][] answers = {{"哈希定位", "使用链 表"}, {"随机定位", "仍然认为随机"},
+                {"不知道", "还是不会"}, {"哈希定位，链表"}, {longQuote}};
+        for (int i = 0; i < answers.length; i++) {
+            question = url + "/questions/" + view.at("/currentQuestion/id").asText();
+            for (int turn = 0; turn < answers[i].length; turn++) {
+                var stream = submit("sample-" + i + "-" + turn, answers[i][turn]);
+                assertThat(stream).contains(turn + 1 < answers[i].length ? "event: followup" : "event: score")
+                        .doesNotContain("event: degraded");
+            }
+            if (i == 3) assertThat(payload.get().at("/messages/0/content").asText())
+                    .contains("补评", "\"code\":\"bucket\"").doesNotContain("\"code\":\"collision\"");
+            view = json.readTree(mvc.perform(post(question + "/next").cookie(cookie)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray());
+        }
+        var report = json.readTree(mvc.perform(get(url + "/report").cookie(cookie)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(report.path("scoreStatus").asText()).isEqualTo("SCORED");
+        assertThat(report.path("totalScore").asDouble()).isEqualTo(15);
+        var rows = report.path("questions");
+        assertThat(rows).hasSize(5);
+        for (JsonNode row : rows) assertThat(row.at("/result/scoreStatus").asText()).isEqualTo("SCORED");
+        assertThat(rows.at("/0/result/score/1/evidence").asText()).isEqualTo("链 表");
+        assertThat(rows.at("/0/result/score/1/evidenceAt").asInt()).isOne();
+        assertThat(rows.at("/1/result/totalScore").asDouble(-1)).isZero();
+        assertThat(rows.at("/2/result/totalScore").asDouble(-1)).isZero();
+        assertThat(rows.at("/3/result/score/1/score").asInt()).isEqualTo(5);
+        assertThat(rows.at("/4/result/score/0/evidence").asText()).isEqualTo("甲".repeat(80));
+        assertThat(rows.at("/4/result/score/1/evidence").asText()).isEmpty();
+        assertThat(calls).hasValue(9);
+        assertThat(used()).isEqualTo(9 * 360);
+        assertThat(output.getAll()).contains("SCORE_REPAIRED", "EVIDENCE_NORMALIZED", "EVIDENCE_TRUNCATED",
+                "EVIDENCE_CLEARED").doesNotContain(marker, longQuote, fabricated, "答题处理失败");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid", "{\"criteria\":[{\"code\":\"bucket\",\"score\":null}]}"})
+    void failedRepairKeepsOtherPointsAndExcludesOnlyUnscoredWeight(String retry) throws Exception {
+        var view = newMemberRound();
+        String url = "/api/v1/sessions/" + view.path("id").asText();
+        question = url + "/questions/" + view.at("/currentQuestion/id").asText();
+        respond(200, "", """
+                {"kind":"BASIC","criteria":[{"code":"bucket","missing":false},
+                 {"code":"collision","score":4,"missing":false,"evidence":"链表"}]}
+                """, retry);
+        for (int i = 0; i < 2; i++) {
+            assertThat(submit("same", "链表")).contains("event: score", "\"score\":null", "\"totalScore\":1.6",
+                    "\"maxScore\":2", "\"score\":4").doesNotContain("event: degraded");
+        }
+        var state = json.readTree(mvc.perform(get(url).cookie(cookie)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(state.at("/currentQuestion/result/maxScore").asDouble()).isEqualTo(2);
+        assertThat(calls).hasValue(2);
+        assertThat(used()).isEqualTo(720);
+    }
+
+    @Test
+    void explicitUnansweredAfterFailedRepairIsZeroNotAFabricatedPositiveGrade() throws Exception {
+        String unanswered = """
+                {"kind":"MECHANISM","criteria":[{"code":"safety","missing":true,"evidence":"","evidenceAt":null}]}
+                """;
+        respond(200, "", unanswered, unanswered, unanswered, unanswered);
+        assertThat(submit("first", "这里说的是别的话题")).contains("event: followup");
+        assertThat(submit("second", "答不出来")).contains("event: score", "\"totalScore\":0.0")
+                .doesNotContain("event: degraded");
+        assertThat(calls).hasValue(4);
+    }
+
+    @Test
+    void missingDeepScoreRetriesOnceAndKeepsConfirmedScoreIfRetryAlsoOmitsIt() throws Exception {
+        respond(200, "", """
+                {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
+                 "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
+                """, "{\"deepGrade\":{\"evidence\":\"竞争\"}}", "{\"deepGrade\":{\"score\":null}}");
+        assertThat(submit("first", "线程不安全，改用 ConcurrentHashMap")).contains("event: followup");
+        assertThat(submit("second", "存在竞争")).contains("event: score", "\"totalScore\":5.0",
+                "线程不安全，改用 ConcurrentHashMap").doesNotContain("event: degraded");
+        assertThat(calls).hasValue(3);
+        assertThat(used()).isEqualTo(1080);
+    }
+
+    @Test
+    void deepGradeKeepsScoreEvenWhenQuoteCannotBeVerified() throws Exception {
+        respond(200, "", """
+                {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
+                 "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
+                """, """
+                {"deepGrade":{"score":4,"evidence":"改写过的追答"}}
+                """);
+        assertThat(submit("first", "线程不安全，改用 ConcurrentHashMap")).contains("event: followup");
+        assertThat(submit("second", "并发写入存在竞争")).contains("event: score", "\"totalScore\":4.0",
+                "线程不安全，改用 ConcurrentHashMap").doesNotContain("改写过的追答");
+        assertThat(calls).hasValue(2);
+    }
+
+    @Test
+    void memberRoundScoresFourFollowupsAndOneDirectAnswer(CapturedOutput output) throws Exception {
+        var view = newMemberRound();
         String url = "/api/v1/sessions/" + view.path("id").asText();
 
         String located = """

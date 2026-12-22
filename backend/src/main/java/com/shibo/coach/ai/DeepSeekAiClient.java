@@ -81,9 +81,14 @@ public class DeepSeekAiClient implements AiClient {
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new AiException("Invalid AI endpoint", null, 0, true);
         }
+        long remaining = Duration.ofSeconds(ai.timeoutSeconds()).toNanos();
+        if (req.repairDeadlineNanos() != 0) {
+            remaining = Math.min(remaining, req.repairDeadlineNanos() - System.nanoTime());
+            if (remaining <= 0) throw new AiException("Repair deadline passed", null, 0, false);
+        }
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(endpoint)
-                .timeout(Duration.ofSeconds(ai.timeoutSeconds()))
+                .timeout(Duration.ofNanos(remaining))
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
@@ -93,7 +98,7 @@ public class DeepSeekAiClient implements AiClient {
         var future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> response;
         try {
-            response = future.get(ai.timeoutSeconds(), TimeUnit.SECONDS);
+            response = future.get(remaining, TimeUnit.NANOSECONDS);
         } catch (TimeoutException exception) {
             future.cancel(true);
             throw new AiException.TimedOut(exception);
@@ -187,23 +192,21 @@ public class DeepSeekAiClient implements AiClient {
         JsonNode result = parseResponse(content);
         if (result == null || !result.isObject()) throw new InvalidOutput(Issue.INVALID_TYPE, "root");
 
+        var answers = new ArrayList<>(req.historyAnswers());
+        answers.add(req.currentAnswer());
         // 深挖时只消费目标评分，不让模型重写的初答副本影响已确认的评分点。
         if (req.deepTarget() != null) {
             JsonNode grade = required(result, "deepGrade", "", JsonNodeType.OBJECT);
-            int score = score(grade, "deepGrade.");
-            String quote = evidence(grade, "deepGrade.", true);
-            if (!req.currentAnswer().contains(quote)) {
-                throw new InvalidOutput(Issue.EVIDENCE_MISMATCH, "deepGrade.evidence", quote.length());
-            }
+            Integer score = score(grade, "deepGrade.");
+            String quote = evidence(grade, "deepGrade.");
+            String verified = EvidenceMatcher.find(req, answers, quote, null, "deepGrade.evidence", true).quote();
             return new AiResult(List.of(), 0, promptTokens, completionTokens, false, null,
-                    null, null, new DeepGrade(score, quote));
+                    null, null, new DeepGrade(score, verified));
         }
 
         JsonNode nodes = required(result, "criteria", "", JsonNodeType.ARRAY);
         Set<String> expected = new HashSet<>();
         req.activeCriteria().forEach(c -> expected.add(c.code()));
-        var answers = new ArrayList<>(req.historyAnswers());
-        answers.add(req.currentAnswer());
         List<CriterionScore> scores = new ArrayList<>();
         for (int i = 0; i < nodes.size(); i++) {
             JsonNode node = nodes.get(i);
@@ -212,12 +215,24 @@ public class DeepSeekAiClient implements AiClient {
             String code = required(node, "code", path, JsonNodeType.STRING).textValue();
             if (req.confirmedCodes().contains(code)) continue;
             if (!expected.remove(code)) throw new InvalidOutput(Issue.INVALID_CRITERIA, path + "code");
-            int score = score(node, path);
+            Integer score = score(node, path);
+            if (score == null) {
+                // 只有模型明确同时标记漏答、空引文和无来源时，才有依据在补评仍缺分后判零。
+                boolean unanswered = node.path("missing").isBoolean() && node.path("missing").booleanValue()
+                        && node.path("evidence").isTextual() && node.path("evidence").textValue().isBlank()
+                        && !node.hasNonNull("evidenceAt");
+                scores.add(new CriterionScore(code, null, "", unanswered, null));
+                continue;
+            }
             boolean missing = required(node, "missing", path, JsonNodeType.BOOLEAN).booleanValue();
             if (score == 5 && missing) throw new InvalidOutput(Issue.INVALID_SCORE, path + "missing");
-            String quote = evidence(node, path, score > 0);
-            Integer turn = source(answers, node.path("evidenceAt"), quote, path);
-            scores.add(new CriterionScore(code, score, quote, missing, turn));
+            String quote = evidence(node, path);
+            var source = node.path("evidenceAt");
+            var match = quote.isEmpty() && score == 0 ? new EvidenceMatcher.Match("", null)
+                    : EvidenceMatcher.find(req, answers, quote, source.isInt() ? source.intValue() : null,
+                            path + "evidence", false);
+            scores.add(new CriterionScore(code, score, match.quote(), missing, match.turn(),
+                    match.turn() == null && (score > 0 || !quote.isEmpty())));
         }
         if (!expected.isEmpty()) throw new InvalidOutput(Issue.MISSING_FIELD, "criteria.code");
         var target = result.path("followupCode");
@@ -240,7 +255,8 @@ public class DeepSeekAiClient implements AiClient {
         return value;
     }
 
-    private static int score(JsonNode node, String path) {
+    private static Integer score(JsonNode node, String path) {
+        if (!node.hasNonNull("score")) return null;
         var value = required(node, "score", path, JsonNodeType.NUMBER);
         if (!value.isIntegralNumber()) throw new InvalidOutput(Issue.INVALID_TYPE, path + "score");
         if (!value.canConvertToInt() || value.intValue() < 0 || value.intValue() > 5) {
@@ -249,30 +265,9 @@ public class DeepSeekAiClient implements AiClient {
         return value.intValue();
     }
 
-    private static String evidence(JsonNode node, String path, boolean nonEmpty) {
-        String quote = required(node, "evidence", path, JsonNodeType.STRING).textValue().strip();
-        if (nonEmpty && quote.isEmpty()) throw new InvalidOutput(Issue.MISSING_FIELD, path + "evidence", 0);
-        if (quote.length() > 200) throw new InvalidOutput(Issue.EVIDENCE_TOO_LONG, path + "evidence", quote.length());
-        return quote;
-    }
-
-    private static Integer source(List<String> answers, JsonNode source, String quote, String path) {
-        if (quote.isEmpty()) return null;
-        if (source.isInt()) {
-            int index = source.intValue();
-            if (index >= 0 && index < answers.size() && answers.get(index).contains(quote)) return index;
-        } else if (!source.isMissingNode() && !source.isNull()) {
-            throw new InvalidOutput(Issue.INVALID_TYPE, path + "evidenceAt");
-        }
-        // 仅在原文逐字匹配唯一一轮时纠正缺失或错位的序号，不猜测、不跨轮拼接。
-        Integer match = null;
-        for (int i = 0; i < answers.size(); i++) {
-            if (!answers.get(i).contains(quote)) continue;
-            if (match != null) throw new InvalidOutput(Issue.AMBIGUOUS_SOURCE, path + "evidenceAt", quote.length());
-            match = i;
-        }
-        if (match == null) throw new InvalidOutput(Issue.EVIDENCE_MISMATCH, path + "evidence", quote.length());
-        return match;
+    private static String evidence(JsonNode node, String path) {
+        if (!node.hasNonNull("evidence")) return "";
+        return required(node, "evidence", path, JsonNodeType.STRING).textValue().strip();
     }
 
     private JsonNode parseResponse(String response) {

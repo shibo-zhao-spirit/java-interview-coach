@@ -105,12 +105,10 @@ class DeepSeekAiClientTest {
         respond("""
                 {"criteria":[{"code":"a","score":5,"missing":false,"evidence":"哈希定位"}]}
                 """);
-        assertThatThrownBy(() -> client.evaluate(followup, null))
-                .isInstanceOfSatisfying(AiException.InvalidOutput.class, error -> {
-                    assertThat(error.issue()).isEqualTo(AiException.Issue.AMBIGUOUS_SOURCE);
-                    assertThat(error.field()).isEqualTo("criteria[0].evidenceAt");
-                    assertThat(error.costMicros()).isEqualTo(120);
-                });
+        var point = client.evaluate(followup, null).criteria().getFirst();
+        assertThat(point.evidence()).isEmpty();
+        assertThat(point.evidenceAt()).isNull();
+        assertThat(point.score()).isEqualTo(5);
     }
 
     @Test
@@ -124,12 +122,50 @@ class DeepSeekAiClientTest {
     }
 
     @Test
-    void incompatibleEvidenceCannotBeScoredEvenIfProviderReportsAHighScore() {
+    void incompatibleEvidenceIsClearedWithoutLosingTheScore() {
         respond("""
                 {"criteria":[{"code":"a","score":5,"missing":false,"evidenceAt":0,"evidence":"页面上不存在的文字"}]}
                 """);
-        assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOfSatisfying(AiException.class,
-                error -> assertThat(error.costMicros()).isEqualTo(120));
+        var point = client.evaluate(request, null).criteria().getFirst();
+        assertThat(point.evidenceUnavailable()).isTrue();
+        assertThat(point.evidence()).isEmpty();
+        assertThat(point.score()).isEqualTo(5);
+    }
+
+    @Test
+    void normalizedMatchReturnsOnlyTheExactSubstringOfTheFollowup() {
+        var followup = new AiClient.AiRequest(null, null, null, "原题", request.criteria(),
+                List.of("哈希定位"), List.of("如何解决冲突？"), "发生冲突时，使用 链表；或\n红黑树。", "", "", 5);
+        respond("""
+                {"criteria":[{"code":"a","score":4,"missing":false,"evidenceAt":0,"evidence":"使用链表，或红黑树"}]}
+                """);
+        var point = client.evaluate(followup, null).criteria().getFirst();
+        assertThat(point.evidence()).isEqualTo("使用 链表；或\n红黑树");
+        assertThat(point.evidenceAt()).isOne();
+        assertThat(point.evidenceUnavailable()).isFalse();
+    }
+
+    @Test
+    void truncationCannotSplitSupplementaryCharacters() {
+        String quote = "字".repeat(79) + "𠀀".repeat(50);
+        var longAnswer = new AiClient.AiRequest(null, null, null, "原题", request.criteria(),
+                List.of(), List.of(), quote, "", "", 5);
+        respond("""
+                {"criteria":[{"code":"a","score":4,"missing":false,"evidenceAt":0,"evidence":"%s"}]}
+                """.formatted(quote));
+        assertThat(client.evaluate(longAnswer, null).criteria().getFirst().evidence())
+                .isEqualTo("字".repeat(79) + "𠀀");
+    }
+
+    @Test
+    void matchingPrefixDoesNotValidateAnInventedSuffix() {
+        String quote = "字".repeat(208);
+        var longAnswer = new AiClient.AiRequest(null, null, null, "原题", request.criteria(),
+                List.of(), List.of(), quote, "", "", 5);
+        respond("""
+                {"criteria":[{"code":"a","score":4,"missing":false,"evidenceAt":0,"evidence":"%s伪造后缀"}]}
+                """.formatted(quote));
+        assertThat(client.evaluate(longAnswer, null).criteria().getFirst().evidence()).isEmpty();
     }
 
     @ParameterizedTest

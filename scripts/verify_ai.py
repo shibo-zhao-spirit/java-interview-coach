@@ -51,20 +51,32 @@ def verify_result(q, mode):
         print("预算不足，未评分，已返回参考答案。")
         return
     check(result["scoreStatus"] == "SCORED", f"本题未评分，原因 {result['degradedCode']}。请查 /config。")
+    check(result["totalScore"] is not None and result["maxScore"] > 0, "本题没有可用的数值评分。")
+    check(sum(p["weight"] for p in result["score"] if p["score"] is not None) == result["maxScore"],
+          "计分权重与本题满分不一致。")
     answers = {a["sequenceNo"]: a["answerText"] for a in q["answers"]}
     print(f"本题 {result['totalScore']}/{result['maxScore']}，追问 {len(q['followups'])} 次")
     for point in result["score"]:
+        if point["score"] is None:
+            print(f"  {point['description']}  未评分，不计入满分")
+            continue
+        check(0 <= point["score"] <= 5, "评分点超出范围。")
         print(f"  {point['description']}  {point['score']}/5")
         sources = point.get("sources") or []
-        check(not point["score"] or sources, "有分数但没有证据。")
+        if point["score"] and not point.get("evidence"):
+            check(point.get("evidenceAt") is None and not point.get("supplementedAt"),
+                  "无引文的评分点不应标注来源。")
+            print("    引文未核实，保留分数。")
         for source in sources:
             turn, quote = source["turn"], source["quote"]
             check(quote and quote in answers[turn], "引文不属于标注的回答。")
+            check(mode == "mock" or len(quote) <= 80, "模型引文超过 80 字。")
             label = "初答" if turn == 0 else f"第 {turn} 次追答"
             print(f"    {label}「{quote}」")
         if point.get("supplementedAt"):
             check(sources and sources[-1]["turn"] == point["supplementedAt"], "补齐序号不一致。")
         if point.get("deepEvidence"):
+            check(mode == "mock" or len(point["deepEvidence"]) <= 80, "深挖引文超过 80 字。")
             check(point["deepEvidence"] in answers[1], "深挖引文与追答不符。")
             print(f"    深挖追答「{point['deepEvidence']}」")
 

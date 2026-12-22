@@ -8,10 +8,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,6 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 @DependsOnDatabaseInitialization
 public class BudgetedAi {
+    private static final Logger log = LoggerFactory.getLogger(BudgetedAi.class);
     private static final long COOLDOWN_SECONDS = 300;
     private final AiClient client;
     private final PromptBuilder prompts;
@@ -85,6 +91,57 @@ public class BudgetedAi {
 
     public Optional<Evaluation> evaluate(AiClient.AiRequest request, Consumer<String> tokens) {
         if (mockEnabled()) return Optional.of(new Evaluation(client.evaluate(request, tokens), false));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(properties.ai().timeoutSeconds());
+        var first = callOnce(request, tokens);
+        if (first.isEmpty()) return first;
+        var result = first.get().result();
+        if (result.criteria() == null) return first;
+        var pending = new HashSet<String>();
+        for (var point : result.criteria()) {
+            if (point.score() == null) pending.add(point.code());
+        }
+        if (request.deepTarget() != null && result.deepGrade() != null && result.deepGrade().score() == null) {
+            pending.add(request.deepTarget());
+        }
+        if (pending.isEmpty()) return first;
+
+        // 补评与首轮共享截止时间，单独预留并结算费用。不能递归补评或覆盖正常项。
+        var repair = request.repair(pending, deadline);
+        int turn = request.historyAnswers().size();
+        if (first.get().exhausted() || deadline - System.nanoTime() <= 0) {
+            log.warn("评分修正 interaction={} turn={} reason=SCORE_RETRY_SKIPPED count={}",
+                    request.interactionId(), turn, pending.size());
+            return first;
+        }
+        log.info("评分修正 interaction={} turn={} reason=SCORE_RETRY count={}", request.interactionId(), turn, pending.size());
+        Optional<Evaluation> retry;
+        try {
+            retry = callOnce(repair, tokens);
+        } catch (AiException ex) {
+            log.warn("评分修正 interaction={} turn={} reason=SCORE_RETRY_FAILED cause={}", request.interactionId(),
+                    turn, ex instanceof AiException.InvalidOutput invalid ? invalid.issue() : "UPSTREAM_ERROR");
+            return Optional.of(new Evaluation(result, !status().available()));
+        }
+        if (retry.isEmpty()) {
+            log.warn("评分修正 interaction={} turn={} reason=SCORE_RETRY_BLOCKED count={}",
+                    request.interactionId(), turn, pending.size());
+            return first;
+        }
+        var extra = retry.get().result();
+        var replacements = extra.criteria().stream().filter(c -> c.score() != null)
+                .collect(Collectors.toMap(AiClient.CriterionScore::code, c -> c));
+        var scores = result.criteria().stream().map(c -> c.score() == null
+                ? replacements.getOrDefault(c.code(), c) : c).toList();
+        var depth = request.deepTarget() == null ? result.deepGrade() : extra.deepGrade();
+        int repaired = replacements.size() + (depth != null && depth.score() != null ? 1 : 0);
+        log.info("评分修正 interaction={} turn={} reason=SCORE_REPAIRED count={} pending={}",
+                request.interactionId(), turn, repaired, pending.size() - repaired);
+        var merged = new AiClient.AiResult(scores, 0, result.promptTokens(), result.completionTokens(),
+                false, result.followupCode(), result.kind(), result.probe(), depth);
+        return Optional.of(new Evaluation(merged, retry.get().exhausted()));
+    }
+
+    private Optional<Evaluation> callOnce(AiClient.AiRequest request, Consumer<String> tokens) {
         if (limit < minimum) return Optional.empty();
         Instant now = clock.instant();
         LocalDate day = day(now);

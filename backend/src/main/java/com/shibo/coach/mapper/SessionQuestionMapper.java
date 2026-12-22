@@ -34,6 +34,7 @@ public interface SessionQuestionMapper {
     int settleScored(@Param("id") UUID id,
                      @Param("answerVersion") int answerVersion,
                      @Param("totalScore") double totalScore,
+                     @Param("scoredMax") int scoredMax,
                      @Param("scoreJson") String scoreJson);
 
     int settleDegraded(@Param("id") UUID id, @Param("answerVersion") int answerVersion,

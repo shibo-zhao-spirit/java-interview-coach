@@ -190,6 +190,26 @@ class BudgetedAiTest {
     }
 
     @Test
+    void repairRequiresItsOwnReservationAndCannotSpendBeyondTheDailyLimit() {
+        var time = new AdjustableClock("2040-07-01T12:00:00Z");
+        var calls = new AtomicInteger();
+        var incomplete = new AiClient.AiResult(List.of(
+                new AiClient.CriterionScore("a", null, "", true, null),
+                new AiClient.CriterionScore("b", 3, "回答", true, 0)), 0, -1, -1, false, null);
+        long cap = service((req, tokens) -> RESULT, time, "1").estimate(REQUEST);
+        var service = service((req, tokens) -> {
+            calls.incrementAndGet();
+            return incomplete;
+        }, time, java.math.BigDecimal.valueOf(cap, 6).toPlainString());
+        var result = service.evaluate(REQUEST, null).orElseThrow();
+        assertThat(result.exhausted()).isTrue();
+        assertThat(result.result().criteria().get(1).score()).isEqualTo(3);
+        assertThat(calls).hasValue(1);
+        assertThat(used(time)).isEqualTo(cap);
+        assertThat(budget.findByDate(time.day()).reserved()).isZero();
+    }
+
+    @Test
     void concurrentFirstReservationsDoNotOverspend() throws Exception {
         var time = new AdjustableClock("2040-06-10T12:00:00Z");
         var begin = new CountDownLatch(1);

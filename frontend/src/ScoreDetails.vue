@@ -32,13 +32,15 @@ const reasons: Record<string, string> = {
         <li v-for="point in result.score" :key="point.code">
           <div class="point">
             <div>
-              <span v-if="point.missing && point.score > 0" class="tag">部分覆盖</span>
+              <span v-if="point.score == null" class="tag">未评分，不计入满分</span>
+              <span v-else-if="point.score > 0 && !point.evidence && point.evidenceAt == null" class="tag">引文未核实</span>
+              <span v-else-if="point.missing && point.score > 0" class="tag">部分覆盖</span>
               <span v-else-if="point.missing" class="tag missing">缺失</span>
               <span v-else-if="point.supplementedAt" class="tag added">第 {{ point.supplementedAt }} 次追问补齐</span>
               <span v-else class="tag">初答覆盖</span>
               {{ point.description || point.code }}
             </div>
-            <small>权重 {{ point.weight }} · {{ point.score }}/5</small>
+            <small>权重 {{ point.weight }} <template v-if="point.score != null">· {{ point.score }}/5</template></small>
           </div>
           <template v-if="point.sources?.length">
             <p v-for="(source, index) in point.sources" :key="index" class="evidence">

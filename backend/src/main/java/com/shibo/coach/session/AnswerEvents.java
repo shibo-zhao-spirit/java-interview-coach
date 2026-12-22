@@ -40,8 +40,8 @@ final class AnswerEvents {
         done("FOLLOW_UP");
     }
 
-    void score(QuestionSnapshot snapshot, double total, JsonNode saved) {
-        send("score", Map.of("scoreStatus", "SCORED", "totalScore", total, "maxScore", snapshot.maxScore(),
+    void score(QuestionSnapshot snapshot, double total, double scoredMax, JsonNode saved) {
+        send("score", Map.of("scoreStatus", "SCORED", "totalScore", total, "maxScore", scoredMax,
                 "criteria", Assessment.scorePoints(saved), "outcome", Assessment.outcome(saved),
                 "referenceAnswer", snapshot.referenceAnswer(),
                 "oralSummary", snapshot.oralSummary()));

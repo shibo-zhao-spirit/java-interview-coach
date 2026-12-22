@@ -54,7 +54,7 @@ export interface Result {
     code: string
     description: string
     weight: number
-    score: number
+    score: number | null
     evidence: string
     evidenceAt?: number | null
     sources?: { turn: number, quote: string }[] | null

@@ -86,11 +86,13 @@ cost_today
 check_ai
 ```
 
-若还没有测试账号，首次将上面的脚本命令换为 `python3 scripts/verify_ai.py real --register`，随后均用原账号登录。只运行二者之一。脚本会逐题展示题干和追问，每次输入一行回答。真实模式每题最多三次评估，一轮最多 15 次，均消耗同一个应用预算。
+若还没有测试账号，首次将上面的脚本命令换为 `python3 scripts/verify_ai.py real --register`，随后均用原账号登录。只运行二者之一。脚本会逐题展示题干和追问，每次输入一行回答。真实模式每题最多三次常规评估，一轮最多 15 次。每次评估若缺少 `score`，只针对缺分项额外补评一次，共享原超时期限，单独预留并结算费用。极端情况下五题最多发出 30 次模型请求，均受同一个应用预算限制。
 
+- 五题中请分别尝试只答一半、明确回答“不会”、给出一个具体的错误解释，另外两题正常发挥。核对每题均出分，答错或不会时的 0 分也算有效评分。
 - 机制题尽量完整回答一次，核对仅深挖尚未回答的原理、边界或实战内容。故意漏一个子点时，核对只补问缺口。例如 HashMap 只说非线程安全，追答再给出 ConcurrentHashMap。
 - 遇到纯概念题时，完整答对应直接评分，部分正确最多纠正一次。完全答不出时只给一次方向提示，补答后得分封顶 60%，登录用户记入错题本。随机抽题不保证一轮覆盖所有分支。
 - 脚本校验追问次数、相同问句和评分点重复、每段引文的逐字来源、补齐序号及五题报告一致性。人工对照打印的问句和证据，确认没有换个说法重复已答内容，证据能支撑对应评分点。深挖只调整目标点。
+- 真实模式每条引文最多 80 字。标点或空白不同的引文应还原为回答中的原文，无法核实的引文留空，保留合法分数。补评失败优先保留已有评分，没有可靠分数的要点显示“未评分”，仅统计已评分权重。若所有要点均无可用分数且无法推导，应核对参考答案和失败日志，不得当作 0 分通过验收。
 - 最终应显示 `SCORED` 和五题报告。刷新工作台，确认没有“模拟评分”标识，登录后可通过历史记录打开同一份报告。查看当日估算成本增量和预留归零情况。
 
 若脚本中断，请在工作台登录同一账号恢复。脚本不会重发答案或放弃正在进行的轮次。不要把整份报告、账户密码或未脱敏日志公开分享。
@@ -175,6 +177,16 @@ docker compose --env-file .env -f docker-compose.yml logs --since 30m --no-color
 
 - `MISSING_FIELD`、`INVALID_TYPE`、`INVALID_SCORE`、`INVALID_CRITERIA` 分别表示缺少必填字段、类型错误、分数非法或评分点不匹配。
 - `INVALID_JSON` 或 `OUTPUT_TRUNCATED` 表示 JSON 不合法或模型达到输出长度限制。
-- `EVIDENCE_MISMATCH`、`AMBIGUOUS_SOURCE`、`EVIDENCE_TOO_LONG`、`REUSED_EVIDENCE`、`INVALID_DEEP_GRADE` 分别表示引文与原文不符、无法唯一确定来源、引文超过 200 字、同一引文重复使用过多或深挖依据无效。
+- `REUSED_EVIDENCE` 表示同一引文重复使用过多，`INVALID_DEEP_GRADE` 表示深挖评分依据无效。
+
+检查自动修正时，可在同一目录执行以下命令。只提取固定字段，不输出答题内容。
+
+```bash
+docker compose --env-file .env -f docker-compose.yml logs --since 30m --no-color backend |
+  grep -oE '评分修正 interaction=[a-f0-9-]+ turn=[0-9]+ reason=[A-Z_]+( (count|pending|length)=[0-9]+| cause=[A-Z_]+| field=[A-Za-z0-9_.]+(\[[0-9]+\]\.[A-Za-z]+)?)*'
+```
+
+- `EVIDENCE_NORMALIZED` 表示忽略标点和空白后已匹配原文，`EVIDENCE_TRUNCATED` 表示已截短，`EVIDENCE_CLEARED` 表示引文无法核实或来源不唯一。三种情况均保留合法分数。
+- `SCORE_RETRY` 表示尝试补评，`SCORE_REPAIRED` 中的 `count` 为补回数量，`pending` 为仍然缺分的数量。`SCORE_RETRY_SKIPPED` 或 `SCORE_RETRY_BLOCKED` 表示时间、预算或熔断限制下未发起补评，`SCORE_RETRY_FAILED` 表示补评未成功。
 
 若没有失败日志但仍出现未评分，查看该题的 `degradedCode` 和 `/api/v1/config`。预算不足或已熔断时可能在请求发出前就返回参考答案。验收应确认五题均为 `SCORED`，逐题检查补漏的来源序号、深挖引文和初答中已确认的分数。

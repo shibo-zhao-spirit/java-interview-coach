@@ -24,7 +24,23 @@ public interface AiClient {
             String oralSummary,
             int maxScore,
             String deepTarget,
-            Set<String> confirmedCodes) {
+            Set<String> confirmedCodes,
+            long repairDeadlineNanos) {
+        public AiRequest(UUID sessionId, UUID sessionQuestionId, UUID interactionId,
+                         String questionPrompt, List<Criterion> criteria, List<String> historyAnswers,
+                         List<String> followupPrompts, String currentAnswer, String referenceAnswer,
+                         String oralSummary, int maxScore, String deepTarget, Set<String> confirmedCodes) {
+            this(sessionId, sessionQuestionId, interactionId, questionPrompt, criteria, historyAnswers,
+                    followupPrompts, currentAnswer, referenceAnswer, oralSummary, maxScore, deepTarget, confirmedCodes, 0);
+        }
+
+        AiRequest repair(Set<String> pending, long deadline) {
+            var confirmed = criteria.stream().map(Criterion::code).filter(code -> !pending.contains(code))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            return new AiRequest(sessionId, sessionQuestionId, interactionId, questionPrompt, criteria, historyAnswers,
+                    followupPrompts, currentAnswer, referenceAnswer, oralSummary, maxScore, deepTarget, confirmed, deadline);
+        }
+
         /** 初答已确认的分数及证据保留在服务端，模型只需处理剩余要点或深挖目标。 */
         public List<Criterion> activeCriteria() {
             return criteria.stream().filter(c -> deepTarget == null
@@ -53,7 +69,7 @@ public interface AiClient {
 
     enum QuestionKind { BASIC, MECHANISM }
     record Probe(String code, String prompt) {}
-    record DeepGrade(int score, String evidence) {}
+    record DeepGrade(Integer score, String evidence) {}
 
     /** 深挖问句与补漏目标单独校验。总分字段不参与结算。 */
     record AiResult(
@@ -72,7 +88,12 @@ public interface AiClient {
         }
     }
 
-    record CriterionScore(String code, int score, String evidence, boolean missing, Integer evidenceAt) {
+    record CriterionScore(String code, Integer score, String evidence, boolean missing, Integer evidenceAt,
+                          boolean evidenceUnavailable) {
+        public CriterionScore(String code, Integer score, String evidence, boolean missing, Integer evidenceAt) {
+            this(code, score, evidence, missing, evidenceAt, false);
+        }
+
         public CriterionScore(String code, int score, String evidence, boolean missing) {
             this(code, score, evidence, missing, null);
         }

@@ -233,18 +233,25 @@ public class AnswerService {
             }
             return;
         }
+        int scoredMax = assessment.scoredMax();
+        if (scoredMax == 0) {
+            // 无任何可用评分时不能伪造总分。
+            throw new AiException.InvalidOutput(AiException.Issue.MISSING_FIELD, "criteria.score");
+        }
         double total = assessment.totalScore();
         String scoreJson = json.writeValueAsString(assessment);
         boolean scored = Boolean.TRUE.equals(transactions.execute(tx -> {
-            if (questions.settleScored(q.getId(), q.getAnswerVersion(), total, scoreJson) != 1) {
+            if (questions.settleScored(q.getId(), q.getAnswerVersion(), total, scoredMax, scoreJson) != 1) {
                 return false;
             }
-            mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, snapshot.maxScore(),
-                    assessment.hinted());
+            if (scoredMax == snapshot.maxScore()) {
+                mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, scoredMax,
+                        assessment.hinted());
+            }
             return true;
         }));
         if (scored) {
-            writer.score(snapshot, total, json.readTree(scoreJson));
+            writer.score(snapshot, total, scoredMax, json.readTree(scoreJson));
         } else {
             lostProcessing(sameProcessingVersion(q), snapshot, writer);
         }
@@ -311,7 +318,7 @@ public class AnswerService {
             }
         }
         switch (q.getStatus()) {
-            case "SCORED" -> writer.score(snapshot, q.getTotalScore(), json.readTree(q.getScoreJson()));
+            case "SCORED" -> writer.score(snapshot, q.getTotalScore(), q.getMaxScore(), json.readTree(q.getScoreJson()));
             case "DEGRADED" -> writer.degraded(snapshot, q.getDegradedCode());
             default -> {
                 writer.processing(q.getProcessingPhase());

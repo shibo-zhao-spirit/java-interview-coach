@@ -103,7 +103,7 @@
         SET status = 'SCORED',
             score_status = 'SCORED',
             processing_phase = NULL, processing_started_at = NULL, assessment_json = NULL,
-            total_score = #{totalScore},
+            total_score = #{totalScore}, max_score = #{scoredMax},
             score_json = #{scoreJson},
             active_interaction_id = NULL
         <include refid="ownsProcessing"/>
