@@ -50,7 +50,7 @@ class ProviderFlowTest {
     private final String marker = "test-" + UUID.randomUUID();
     private HttpServer stub;
     private String question;
-    private Cookie guest;
+    private Cookie cookie;
 
     @BeforeEach
     void start() throws Exception {
@@ -76,7 +76,7 @@ class ProviderFlowTest {
                 .header("Idempotency-Key", q).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("category", q)))).andExpect(status().isCreated())
                 .andReturn().getResponse();
-        guest = response.getCookie("guest_token");
+        cookie = response.getCookie("guest_token");
         var session = json.readTree(response.getContentAsByteArray());
         question = "/api/v1/sessions/" + session.path("id").asText() + "/questions/"
                 + session.at("/currentQuestion/id").asText();
@@ -117,7 +117,7 @@ class ProviderFlowTest {
     }
 
     private String submit(String key, String answer) throws Exception {
-        var pending = mvc.perform(post(question + "/answers").cookie(guest)
+        var pending = mvc.perform(post(question + "/answers").cookie(cookie)
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("answerText", answer))))
                 .andExpect(request().asyncStarted()).andReturn();
@@ -152,6 +152,147 @@ class ProviderFlowTest {
                 .andExpect(jsonPath("$.aiBreakerReason").value(reason))
                 .andReturn().getResponse().getContentAsString();
         assertThat(config + output.getAll()).doesNotContain(marker);
+        assertThat(output.getAll()).contains(status == 200 ? "stage=OUTPUT_VALIDATION reason=INVALID_JSON field=root"
+                : status == 0 ? "stage=UPSTREAM reason=AI_TIMEOUT" : "stage=UPSTREAM reason=UPSTREAM_ERROR");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "null,MISSING_FIELD,deepGrade,-1",
+            "'{\"score\":4}',MISSING_FIELD,deepGrade.evidence,-1",
+            "'{\"score\":\"4\",\"evidence\":\"ok\"}',INVALID_TYPE,deepGrade.score,-1",
+            "'{\"score\":6,\"evidence\":\"ok\"}',INVALID_SCORE,deepGrade.score,-1",
+            "'{\"score\":4,\"evidence\":\"线程不安全\"}',EVIDENCE_MISMATCH,deepGrade.evidence,5",
+            "long,EVIDENCE_TOO_LONG,deepGrade.evidence,201"
+    })
+    void invalidDepthFailsOnceWithRedactedField(String grade, String reason, String field, int length,
+                                                CapturedOutput output) throws Exception {
+        String answer = "独立作答标记" + "甲".repeat(201);
+        if (grade.equals("long")) grade = json.writeValueAsString(Map.of("score", 5, "evidence", "甲".repeat(201)));
+        respond(200, "", """
+                {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
+                 "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
+                """, "{\"private\":\"独立响应标记\",\"deepGrade\":" + grade + "}");
+        assertThat(submit("first", "线程不安全，改用 ConcurrentHashMap")).contains("event: followup");
+        String stream = submit("second", answer);
+        assertThat(stream).contains("event: degraded", "参考答案").doesNotContain("event: score", field);
+        assertThat(submit("second", answer)).contains("event: degraded");
+        assertThat(used()).isEqualTo(720);
+        assertThat(calls).hasValue(2);
+        assertThat(output.getAll()).contains("turn=1 stage=OUTPUT_VALIDATION reason=" + reason
+                        + " field=" + field + " length=" + length)
+                .doesNotContain(marker, "独立作答标记", "独立响应标记", "线程不安全");
+    }
+
+    @Test
+    void memberRoundScoresFourFollowupsAndOneDirectAnswer(CapturedOutput output) throws Exception {
+        String category = UUID.randomUUID().toString();
+        for (int i = 0; i < 5; i++) {
+            UUID id = UUID.randomUUID();
+            db.update("""
+                    INSERT INTO questions(id,code,category,title,prompt,reference_answer,oral_summary,visibility,content_hash)
+                    VALUES (?, ?, ?, '集合', ?, '参考答案', '口述示例', 'public', 'fixture')
+                    """, id, id.toString(), category, "HashMap 的桶定位与冲突 " + i);
+            db.update("""
+                    INSERT INTO question_criteria(id,question_id,code,description,weight,ambiguity_hint,sort_order)
+                    VALUES (?, ?, 'bucket', '桶定位', 3, '未说明定位', 0),
+                           (?, ?, 'collision', '解决冲突', 2, '未说明存储', 1)
+                    """, UUID.randomUUID(), id, UUID.randomUUID(), id);
+        }
+        String credentials = json.writeValueAsString(Map.of("email", category + "@example.test", "password", "test-pass-123"));
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isCreated());
+        cookie = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie("coach_session");
+        var view = json.readTree(mvc.perform(post("/api/v1/sessions").cookie(cookie).header("Idempotency-Key", category)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("category", category))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
+        String url = "/api/v1/sessions/" + view.path("id").asText();
+
+        String located = """
+                {"code":"bucket","score":5,"evidence":"哈希定位","evidenceAt":0,"missing":false}""";
+        String resolved = """
+                {"code":"collision","score":5,"evidence":"链表","evidenceAt":0,"missing":false}""";
+        String missing = """
+                {"code":"collision","score":0,"evidence":"","missing":true}""";
+        String empty = """
+                {"code":"bucket","score":0,"evidence":"","missing":true}""";
+        String both = located + "," + resolved;
+        String mechanism = "{\"kind\":\"MECHANISM\",\"criteria\":[";
+        String basic = "{\"kind\":\"BASIC\",\"criteria\":[";
+        respond(200, "",
+                // 补漏：旧点副本类型错误，新点的来源序号错位。
+                mechanism + located + "," + missing + "]}",
+                mechanism + "{\"code\":\"bucket\",\"score\":false}," + resolved + "]}",
+                // 深挖：只返回本轮深挖分数。
+                mechanism + both + "],\"probe\":{\"code\":\"bucket\",\"prompt\":\"桶定位为何可以用位运算？\"}}",
+                "{\"deepGrade\":{\"score\":4,\"evidence\":\"容量是二的幂\"}}",
+                // 连续两次补漏：第二次不重复返回第一轮已补齐的点。
+                mechanism + empty + "," + missing + "],\"followupCode\":\"bucket\"}",
+                mechanism + located + "," + missing + "]}",
+                mechanism + resolved.replace(",\"evidenceAt\":0", "") + "]}",
+                // 基础题提示后答出，以及直接答对。
+                basic + empty + "," + missing + "]}",
+                basic + both + "]}",
+                basic + both + "]}");
+        String full = "用哈希定位，冲突时用链表";
+        String[][] answers = {{"哈希定位", "用链表"}, {full, "因为容量是二的幂"},
+                {"不会", "哈希定位", "链表"}, {"不知道", full}, {full}};
+        for (int i = 0; i < answers.length; i++) {
+            question = url + "/questions/" + view.at("/currentQuestion/id").asText();
+            for (int turn = 0; turn < answers[i].length; turn++) {
+                String event = submit("question-" + i + "-" + turn, answers[i][turn]);
+                assertThat(event).contains(turn == answers[i].length - 1 ? "event: score" : "event: followup")
+                        .doesNotContain("event: degraded");
+                if (i == 1 && turn == 1) {
+                    assertThat(payload.get().at("/messages/0/content").asText())
+                            .contains("\"deepGrade\":{", "\"deepTarget\":\"bucket\"").doesNotContain("\"deepGrade\":null");
+                }
+                if (i == 2 && turn == 2) {
+                    assertThat(payload.get().at("/messages/0/content").asText())
+                            .contains("\"evidenceAt\":2", "\"code\":\"collision\"").doesNotContain("\"code\":\"bucket\"");
+                }
+            }
+            view = json.readTree(mvc.perform(post(question + "/next").cookie(cookie))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        }
+        var report = json.readTree(mvc.perform(get(url + "/report").cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(report.path("scoreStatus").asText()).isEqualTo("SCORED");
+        var rows = report.path("questions");
+        assertThat(rows).hasSize(5);
+        for (int i = 0; i < 5; i++) {
+            assertThat(rows.get(i).path("followUpCount").asInt(-1)).isEqualTo(answers[i].length - 1);
+            assertThat(rows.get(i).at("/result/scoreStatus").asText()).isEqualTo("SCORED");
+        }
+        assertThat(rows.at("/0/result/score/0/evidence").asText()).isEqualTo("哈希定位");
+        assertThat(rows.at("/0/result/score/1/supplementedAt").asInt()).isOne();
+        assertThat(rows.at("/1/result/score/0/deepEvidence").asText()).isEqualTo("容量是二的幂");
+        assertThat(rows.at("/1/result/totalScore").asDouble()).isEqualTo(4.4);
+        assertThat(rows.at("/2/result/score/0/supplementedAt").asInt()).isOne();
+        assertThat(rows.at("/2/result/score/1/supplementedAt").asInt()).isEqualTo(2);
+        assertThat(rows.at("/3/result/totalScore").asDouble()).isEqualTo(3);
+        assertThat(rows.at("/4/result/totalScore").asDouble()).isEqualTo(5);
+        assertThat(calls).hasValue(10);
+        assertThat(used()).isEqualTo(3600);
+        assertThat(output.getAll()).doesNotContain("答题处理失败", marker);
+    }
+
+    @Test
+    void depthOnlyNeedsCurrentGradeEvenWhenProviderRewritesConfirmedEvidence() throws Exception {
+        respond(200, "", """
+                {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
+                 "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
+                """, """
+                {"criteria":[{"code":"safety","score":5,"missing":false,"evidence":"改写过的初答","evidenceAt":1}],
+                 "deepGrade":{"score":4,"evidence":"并发写入存在竞争"}}
+                """);
+        assertThat(submit("first", "线程不安全，改用 ConcurrentHashMap")).contains("event: followup");
+        String second = submit("second", "并发写入存在竞争");
+        assertThat(second).contains("event: score", "\"totalScore\":4.0", "线程不安全，改用 ConcurrentHashMap",
+                "\"deepEvidence\":\"并发写入存在竞争\"").doesNotContain("改写过的初答");
+        assertThat(calls).hasValue(2);
+        assertThat(used()).isEqualTo(720);
     }
 
     @Test
@@ -162,7 +303,7 @@ class ProviderFlowTest {
                 "probe":{"code":"safety","prompt":"并发时会选什么 HashMap 替代方案？"}}
                 """, """
                 {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"evidence":"用 ConcurrentHashMap",
-                "evidenceAt":1,"missing":false}]}
+                "evidenceAt":0,"missing":false}]}
                 """);
         String first = submit("first", "线程不安全");
         assertThat(first).contains("event: followup", "并发时会选什么 HashMap 替代方案？", "\"mock\":false");

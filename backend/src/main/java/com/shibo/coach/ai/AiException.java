@@ -21,6 +21,42 @@ public class AiException extends RuntimeException {
         this.openImmediately = openImmediately;
     }
 
+    public enum Issue {
+        INVALID_JSON, MISSING_FIELD, INVALID_TYPE, INVALID_SCORE, INVALID_CRITERIA,
+        EVIDENCE_MISMATCH, EVIDENCE_TOO_LONG, AMBIGUOUS_SOURCE, REUSED_EVIDENCE, INVALID_DEEP_GRADE,
+        OUTPUT_TRUNCATED
+    }
+
+    /** 仅保存固定原因和由本地代码构造的字段路径，不保留上游报文或 Jackson 异常。 */
+    public static final class InvalidOutput extends AiException {
+        private final Issue issue;
+        private final String field;
+        private final int length;
+
+        public InvalidOutput(Issue issue, String field) {
+            this(issue, field, -1);
+        }
+
+        public InvalidOutput(Issue issue, String field, int length) {
+            this(issue, field, length, -1);
+        }
+
+        private InvalidOutput(Issue issue, String field, int length, long cost) {
+            super("Invalid AI output", null, cost, false);
+            this.issue = issue;
+            this.field = field;
+            this.length = length;
+        }
+
+        InvalidOutput withCost(long cost) {
+            return new InvalidOutput(issue, field, length, cost);
+        }
+
+        public Issue issue() { return issue; }
+        public String field() { return field; }
+        public int length() { return length; }
+    }
+
     public static final class TimedOut extends AiException {
         public TimedOut(Throwable cause) {
             super("AI request timed out", cause, -1, false);

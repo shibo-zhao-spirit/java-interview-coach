@@ -19,7 +19,9 @@ import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -157,8 +159,17 @@ public class AnswerService {
                 process(prepared, snapshot, writer);
             } catch (IOException | RuntimeException e) {
                 // 不记录原始答案、模型响应、凭据和 SQL 参数。
-                log.warn("答题处理失败 interaction={} cause={}", prepared.interactionId(),
-                        e.getClass().getSimpleName());
+                int turn = prepared.answer().getSequenceNo();
+                if (e instanceof AiException.InvalidOutput invalid) {
+                    log.warn("答题处理失败 interaction={} turn={} stage=OUTPUT_VALIDATION reason={} field={} length={}",
+                            prepared.interactionId(), turn, invalid.issue(), invalid.field(), invalid.length());
+                } else if (e instanceof AiException) {
+                    log.warn("答题处理失败 interaction={} turn={} stage=UPSTREAM reason={}", prepared.interactionId(),
+                            turn, e instanceof AiException.TimedOut ? "AI_TIMEOUT" : "UPSTREAM_ERROR");
+                } else {
+                    log.warn("答题处理失败 interaction={} turn={} stage=PROCESSING reason={}",
+                            prepared.interactionId(), turn, e.getClass().getSimpleName());
+                }
                 String code = switch (e) {
                     case AiException.TimedOut ignored -> "AI_TIMEOUT";
                     case AiException ignored -> "AI_UNAVAILABLE";
@@ -176,12 +187,14 @@ public class AnswerService {
         Assessment previous = q.getAssessmentJson() == null ? null
                 : json.readValue(q.getAssessmentJson(), Assessment.class);
         String deepTarget = previous != null && previous.mode() == Assessment.Mode.DEEP ? previous.target() : null;
+        Set<String> confirmed = previous == null ? Set.of() : previous.points().stream()
+                .filter(p -> !p.missing()).map(Assessment.Point::code).collect(Collectors.toUnmodifiableSet());
         var request = new AiClient.AiRequest(q.getSessionId(), q.getId(), prepared.interactionId(),
                 snapshot.prompt(), criteria,
                 prepared.history().stream().map(AnswerSubmission::getAnswerText).toList(),
                 prepared.followups().stream().map(QuestionFollowup::getPrompt).toList(),
                 prepared.answer().getAnswerText(), snapshot.referenceAnswer(), snapshot.oralSummary(),
-                snapshot.maxScore(), deepTarget);
+                snapshot.maxScore(), deepTarget, confirmed);
         var evaluation = ai.evaluate(request, writer::token);
         if (evaluation.isEmpty()) {
             var status = ai.status();

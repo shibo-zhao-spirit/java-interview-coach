@@ -2,7 +2,8 @@ package com.shibo.coach.session;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.shibo.coach.ai.AiClient.*;
-import com.shibo.coach.ai.AiException;
+import com.shibo.coach.ai.AiException.InvalidOutput;
+import com.shibo.coach.ai.AiException.Issue;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,22 +30,21 @@ record Assessment(List<Point> points, Mode mode, String target) {
 
     static Assessment evaluate(AiRequest request, AiResult result, Assessment previous) {
         var criteria = request.criteria();
-        if (criteria.isEmpty() || result.criteria() == null || result.criteria().size() != criteria.size()) {
-            throw new AiException("评分要点不完整");
+        if (criteria.isEmpty() || result.criteria() == null) {
+            throw new InvalidOutput(Issue.MISSING_FIELD, "criteria");
         }
         Map<String, CriterionScore> byCode = new HashMap<>();
         for (var score : result.criteria()) {
             if (score == null || score.evidence() == null || score.score() < 0 || score.score() > 5
                     || byCode.put(score.code(), score) != null) {
-                throw new AiException("评分格式不合法");
+                throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria");
             }
         }
         int turn = request.historyAnswers().size();
         List<Point> points = new ArrayList<>();
         Map<String, Integer> quoteUses = new HashMap<>();
         for (var criterion : criteria) {
-            CriterionScore raw = byCode.get(criterion.code());
-            if (raw == null || criterion.weight() <= 0) throw new AiException("评分要点不匹配");
+            CriterionScore raw = byCode.remove(criterion.code());
             Point prior = previous == null ? null : previous.points().get(points.size());
             if (prior != null && !prior.missing()) {
                 // 初答已经覆盖的点不因补答重写原文。深挖只调整选中的一个点。
@@ -52,12 +52,13 @@ record Assessment(List<Point> points, Mode mode, String target) {
                         ? gradeDepth(prior, request.currentAnswer(), result.deepGrade(), result.mock()) : prior);
                 continue;
             }
+            if (raw == null || criterion.weight() <= 0) throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria");
             String quote = raw.evidence().strip();
             boolean grounded = validQuote(request.currentAnswer(), quote, result.mock())
                     && (raw.evidenceAt() == null || raw.evidenceAt() == turn);
             // 一句话可能兼顾相邻要点，禁止将同一段开头批量填到整张评分表。
             if (!result.mock() && grounded && quoteUses.merge(quote, 1, Integer::sum) > 2) {
-                throw new AiException("多个评分点复用了同一引文");
+                throw new InvalidOutput(Issue.REUSED_EVIDENCE, "criteria.evidence", quote.length());
             }
             if (prior != null && !grounded) {
                 points.add(prior);
@@ -78,6 +79,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
                     grounded ? sources.getLast().quote() : "", missing, supplementedAt != null, supplementedAt,
                     grounded ? turn : null, null, List.copyOf(sources)));
         }
+        if (!byCode.isEmpty()) throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria.code");
         Mode mode = previous == null ? null : previous.mode;
         if (mode == Mode.HINT) {
             mode = points.stream().anyMatch(p -> !p.missing()) ? Mode.HINT_ANSWERED : Mode.HINT_MISSED;
@@ -112,7 +114,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
         }
         if (grade == null || grade.score() < 0 || grade.score() > 5
                 || !validQuote(answer, grade.evidence(), mock)) {
-            throw new AiException("深挖评分缺少有效的本轮证据");
+            throw new InvalidOutput(Issue.INVALID_DEEP_GRADE, "deepGrade.evidence");
         }
         return new Point(prior.code(), prior.description(), prior.weight(), grade.score(),
                 prior.evidence(), grade.score() < 3, false, null, 0, grade.evidence(), prior.sources());

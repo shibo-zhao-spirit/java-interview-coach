@@ -152,9 +152,29 @@ curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:5173/a
 | `PROVIDER_UNAVAILABLE` | 连续故障达到阈值，核对网关、网络、模型名称与返回格式 |
 | `PROBE_READY` / `PROBING` | 冷却结束，允许下一次实际答题做单次探测，或已有探测正在进行 |
 
-供应商拒绝凭证或欠费会立即熔断。普通故障默认连续 3 次后熔断，冷却 5 分钟。配置查询不会调用模型。上游失败显示未评分和参考答案。工作台自己的 HTTP 429 分别按 `DAILY_LIMIT_REACHED` 和 `BURST_RATE_LIMITED` 处理。只筛选应用生成的脱敏失败行：
+供应商拒绝凭证或欠费会立即熔断。普通故障默认连续 3 次后熔断，冷却 5 分钟。配置查询不会调用模型。上游失败显示未评分和参考答案。工作台自己的 HTTP 429 分别按 `DAILY_LIMIT_REACHED` 和 `BURST_RATE_LIMITED` 处理。
+
+## 6. 查询追答降级原因
+
+在已更新并重建后端的虚拟机仓库根目录执行。下面只提取最近 30 分钟内应用记录的脱敏字段。旧版日志无法恢复具体校验原因。
 
 ```bash
-docker compose --env-file .env -f docker-compose.yml logs --since 15m --no-color backend |
-  grep -oE '答题处理失败 interaction=[a-f0-9-]+ cause=[A-Za-z0-9]+' || true
+docker compose --env-file .env -f docker-compose.yml logs --since 30m --no-color backend |
+  grep -oE '答题处理失败 interaction=[a-f0-9-]+ turn=[0-9]+ stage=[A-Z_]+ reason=[A-Za-z0-9_]+( field=[A-Za-z0-9_.]+(\[[0-9]+\]\.[A-Za-z]+)? length=-?[0-9]+)?'
 ```
+
+没有匹配行时 grep 会返回 1。需要定位单次追答时，可按 SSE 中的 `interactionId` 对照日志中的 `interaction`。初答为 `turn=0`，第一次和第二次追答分别为 `turn=1`、`turn=2`。只分享过滤后的行，不要打印请求体、候选人答案、模型响应或环境变量。
+
+| 日志阶段 | 排查方向 |
+| --- | --- |
+| `UPSTREAM` | `AI_TIMEOUT` 表示超时，`UPSTREAM_ERROR` 表示请求或上游响应流失败。结合 `/api/v1/config` 检查熔断原因 |
+| `OUTPUT_VALIDATION` | 已收到响应，评分内容未通过校验。查看 `reason`、`field` 和 `length` |
+| `PROCESSING` | 本地处理或持久化异常，查看异常类型 |
+
+字段路径由后端生成，`criteria[0]` 指模型输出的第一项。`deepGrade` 只用于深挖追答。`length=-1` 表示长度不适用。
+
+- `MISSING_FIELD`、`INVALID_TYPE`、`INVALID_SCORE`、`INVALID_CRITERIA` 分别表示缺少必填字段、类型错误、分数非法或评分点不匹配。
+- `INVALID_JSON` 或 `OUTPUT_TRUNCATED` 表示 JSON 不合法或模型达到输出长度限制。
+- `EVIDENCE_MISMATCH`、`AMBIGUOUS_SOURCE`、`EVIDENCE_TOO_LONG`、`REUSED_EVIDENCE`、`INVALID_DEEP_GRADE` 分别表示引文与原文不符、无法唯一确定来源、引文超过 200 字、同一引文重复使用过多或深挖依据无效。
+
+若没有失败日志但仍出现未评分，查看该题的 `degradedCode` 和 `/api/v1/config`。预算不足或已熔断时可能在请求发出前就返回参考答案。验收应确认五题均为 `SCORED`，逐题检查补漏的来源序号、深挖引文和初答中已确认的分数。

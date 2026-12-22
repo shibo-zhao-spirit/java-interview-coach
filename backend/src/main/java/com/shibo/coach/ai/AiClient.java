@@ -1,6 +1,7 @@
 package com.shibo.coach.ai;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -22,7 +23,22 @@ public interface AiClient {
             String referenceAnswer,
             String oralSummary,
             int maxScore,
-            String deepTarget) {
+            String deepTarget,
+            Set<String> confirmedCodes) {
+        /** 初答已确认的分数及证据保留在服务端，模型只需处理剩余要点或深挖目标。 */
+        public List<Criterion> activeCriteria() {
+            return criteria.stream().filter(c -> deepTarget == null
+                    ? !confirmedCodes.contains(c.code()) : deepTarget.equals(c.code())).toList();
+        }
+
+        public AiRequest(UUID sessionId, UUID sessionQuestionId, UUID interactionId,
+                         String questionPrompt, List<Criterion> criteria, List<String> historyAnswers,
+                         List<String> followupPrompts, String currentAnswer, String referenceAnswer,
+                         String oralSummary, int maxScore, String deepTarget) {
+            this(sessionId, sessionQuestionId, interactionId, questionPrompt, criteria, historyAnswers,
+                    followupPrompts, currentAnswer, referenceAnswer, oralSummary, maxScore, deepTarget, Set.of());
+        }
+
         public AiRequest(UUID sessionId, UUID sessionQuestionId, UUID interactionId,
                          String questionPrompt, List<Criterion> criteria, List<String> historyAnswers,
                          List<String> followupPrompts, String currentAnswer, String referenceAnswer,

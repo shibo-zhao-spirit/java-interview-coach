@@ -83,7 +83,7 @@ class DeepSeekAiClientTest {
         assertThat(result.kind()).isEqualTo(AiClient.QuestionKind.MECHANISM);
         assertThat(result.probe()).isEqualTo(new AiClient.Probe("a", "缓存更新失败后如何恢复？"));
         assertThat(result.criteria().getFirst().evidenceAt()).isZero();
-        assertThat(result.deepGrade()).isEqualTo(new AiClient.DeepGrade(4, "补充原话"));
+        assertThat(result.deepGrade()).isNull(); // 初答不采纳额外返回的深挖分数。
     }
 
     @ParameterizedTest
@@ -96,6 +96,31 @@ class DeepSeekAiClientTest {
     void invalidPayloadFailsClosed(String data) {
         respond(data);
         assertThatThrownBy(() -> client.evaluate(request, null)).isInstanceOf(AiException.class);
+    }
+
+    @Test
+    void ambiguousEvidenceWithoutSourceNeverGetsAssignedToTheLatestTurn() {
+        var followup = new AiClient.AiRequest(null, null, null, "原题", request.criteria(),
+                List.of("哈希定位"), List.of("如何解决冲突？"), "哈希定位，冲突使用链表", "", "", 5);
+        respond("""
+                {"criteria":[{"code":"a","score":5,"missing":false,"evidence":"哈希定位"}]}
+                """);
+        assertThatThrownBy(() -> client.evaluate(followup, null))
+                .isInstanceOfSatisfying(AiException.InvalidOutput.class, error -> {
+                    assertThat(error.issue()).isEqualTo(AiException.Issue.AMBIGUOUS_SOURCE);
+                    assertThat(error.field()).isEqualTo("criteria[0].evidenceAt");
+                    assertThat(error.costMicros()).isEqualTo(120);
+                });
+    }
+
+    @Test
+    void truncatedOutputIsIdentifiableEvenWithPartialJson() {
+        respond("{", "length");
+        assertThatThrownBy(() -> client.evaluate(request, null))
+                .isInstanceOfSatisfying(AiException.InvalidOutput.class, error -> {
+                    assertThat(error.issue()).isEqualTo(AiException.Issue.OUTPUT_TRUNCATED);
+                    assertThat(error.costMicros()).isEqualTo(120);
+                });
     }
 
     @Test
@@ -148,6 +173,10 @@ class DeepSeekAiClientTest {
     }
 
     private void respond(String output) {
+        respond(output, "stop");
+    }
+
+    private void respond(String output, String finishReason) {
         provider.createContext("/chat/completions", exchange -> {
             try (exchange) {
                 exchange.getRequestBody().readAllBytes();
@@ -157,6 +186,7 @@ class DeepSeekAiClientTest {
                     var chunk = Map.of("choices", List.of(Map.of("delta", Map.of("content", fragment))));
                     response.append("data: ").append(json.writeValueAsString(chunk)).append("\n\n");
                 }
+                response.append("data: {\"choices\":[{\"finish_reason\":\"").append(finishReason).append("\"}]}\n\n");
                 response.append("data: {\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":10}}\n\n")
                         .append("data: [DONE]\n\n");
                 byte[] bytes = response.toString().getBytes(StandardCharsets.UTF_8);
