@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, ApiError, currentUser, loadWorkspace, post, sendAnswer, type Workspace, type Session, type Report, type AnswerUpdate } from './practice'
+import {
+  api, ApiError, currentUser, loadReport, loadWorkspace, post, sendAnswer,
+  type Workspace, type Session, type Report, type AnswerUpdate, type ReviewSection
+} from './practice'
 import AccountDialog from './AccountDialog.vue'
 import QuestionPanel from './QuestionPanel.vue'
 import { useCooldown } from './useCooldown'
 import Icon from './Icon.vue'
 import NewPractice from './NewPractice.vue'
-import ScoreDetails from './ScoreDetails.vue'
+import ReviewPage from './ReviewPage.vue'
+import RoundReport from './RoundReport.vue'
 import WorkspaceShell from './WorkspaceShell.vue'
 
 const workspace = ref<Workspace>()
 const session = ref<Session>()
 const report = ref<Report>()
+const review = ref<ReviewSection>()
 const question = computed(() => session.value?.currentQuestion)
 const active = computed(() => session.value?.status === 'IN_PROGRESS')
 const accountOpen = ref(false)
@@ -60,7 +65,7 @@ async function display(view: Session) {
   sessionStorage.setItem(savedId, view.id)
   if (view.currentQuestion?.status !== 'PROCESSING') pollStarted = 0
   if (view.status === 'SETTLED') {
-    report.value = await api<Report>('sessions/' + view.id + '/report')
+    report.value = await loadReport(view.id)
   } else if (view.currentQuestion?.status === 'PROCESSING') {
     pollStarted ||= Date.now()
     if (Date.now() - pollStarted > 90000) {
@@ -115,10 +120,21 @@ function accountChanged() {
   accountOpen.value = false
   clearSession()
   workspace.value = undefined
-  void restore()
+  void restore().then(() => {
+    if (active.value) review.value = undefined
+  })
+}
+
+function navigate(section?: ReviewSection) {
+  // 翻看历史报告不会覆盖当前轮次、草稿或用于刷新的轮次 ID。
+  review.value = section
+  notice.value = ''
+  window.scrollTo(0, 0)
 }
 
 function newPractice() {
+  if (review.value && active.value) return navigate()
+  navigate()
   return run(async () => {
     if (!active.value) clearSession()
     await restoreWorkspace()
@@ -211,35 +227,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <WorkspaceShell :workspace="workspace" :busy="busy || !!processing" :active="active"
-    @account="accountOpen = true" @create="newPractice">
+  <WorkspaceShell :workspace="workspace" :busy="busy || processing" :active="active" :review="review"
+    @account="accountOpen = true" @create="newPractice" @review="navigate">
     <div v-if="notice" class="notice" role="status">{{ notice }}</div>
-    <div v-if="error" class="notice error" role="alert">
+    <div v-if="error && !(review && workspace)" class="notice error" role="alert">
       <span>{{ error }}</span>
       <button class="link" :disabled="busy" @click="restore">{{ processing ? '查询进度' : '重新加载' }}</button>
     </div>
-    <template v-if="report && workspace">
-      <section class="report-head">
-        <div>
-          <div class="eyebrow">本轮共 {{ report.questions.length }} 题 · {{
-            report.scoreStatus === 'SCORED' ? '完整评分' : report.scoreStatus === 'PARTIAL' ? '部分评分' : '未评分'
-          }}</div>
-          <h1>本轮报告</h1>
-        </div>
-        <div v-if="report.scoreStatus !== 'DEGRADED' && report.totalScore !== null" class="total">
-          <b>{{ report.totalScore }}</b> / {{ report.scoredMaxScore }} 分
-        </div>
-      </section>
-      <p v-if="report.scoreStatus !== 'SCORED'" class="notice">
-        {{ report.scoreStatus === 'PARTIAL' ? '本轮未完整评分，得分和满分只统计已评分题。' : '本轮未评分，可逐题查看参考答案。' }}
-      </p>
-      <article v-for="(item, i) in report.questions" :key="item.id" class="card">
-        <div class="eyebrow">
-          第 {{ i + 1 }} 题 · {{ item.originalQuestion.category }} · 追问 {{ item.followUpCount }} 次
-        </div>
-        <h2>{{ item.originalQuestion.prompt }}</h2>
-        <ScoreDetails :result="item.result" />
-      </article>
+    <ReviewPage v-if="review && workspace" :key="review + (workspace.user?.id ?? 'guest')"
+      :section="review" :user="workspace.user"
+      :active="active" :has-report="!!report" @back="navigate()" @login="accountOpen = true"
+      @identity-changed="accountChanged" />
+    <template v-else-if="report && workspace">
+      <RoundReport :report="report" />
       <div class="actions">
         <button v-if="!workspace.user" class="link" :disabled="busy" @click="accountOpen = true">登录或注册</button>
         <button v-if="workspace.config.remainingSessionsToday" class="primary" :disabled="busy" @click="newPractice">

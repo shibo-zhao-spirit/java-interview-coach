@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ApiError, post, sendAnswer } from '../src/practice.ts'
+import { ApiError, loadReport, post, removeMistake, reviewPage, sendAnswer } from '../src/practice.ts'
 
 const session = { id: 's', currentQuestion: { id: 'q', activeInteractionId: null } }
 const submit = (update, view = session) => sendAnswer(view, '不知道', update)
@@ -85,4 +85,41 @@ test('答题、登录、建轮读取 Retry-After，日额度耗尽单独处理',
   }
   code = 'DAILY_LIMIT_REACHED'
   await assert.rejects(post('sessions'), { code, retryAfter: 0 })
+})
+
+test('历史记录和错题本按服务端游标请求下一页并保留末页标志', async t => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async path => {
+    paths.push(path)
+    const hasMore = !path.includes('?')
+    return Response.json({ items: [], hasMore, nextCursor: hasMore ? 'abc_123-xyz' : null })
+  })
+  for (const section of ['history', 'mistakes']) {
+    const first = await reviewPage(section, null)
+    const last = await reviewPage(section, first.nextCursor)
+    assert.equal(last.hasMore, false)
+    assert.equal(last.nextCursor, null)
+  }
+  assert.deepEqual(paths, [
+    '/api/v1/history', '/api/v1/history?cursor=abc_123-xyz',
+    '/api/v1/mistakes', '/api/v1/mistakes?cursor=abc_123-xyz'
+  ])
+})
+
+test('读取原轮次报告，移除使用题目 ID 并接受 204 空响应', async t => {
+  const calls = []
+  const report = { sessionId: 's1', scoreStatus: 'PARTIAL', totalScore: 0, scoredMaxScore: 5, maxScore: 10 }
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    calls.push([init.method ?? 'GET', path])
+    return init.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json(report)
+  })
+  assert.deepEqual(await loadReport('s1'), report)
+  await removeMistake('q1')
+  assert.deepEqual(calls, [['GET', '/api/v1/sessions/s1/report'], ['DELETE', '/api/v1/mistakes/q1']])
+})
+
+test('错题移除失败时保留鉴权错误，不当作移除成功', async t => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ code: 'UNAUTHENTICATED', message: '需要登录' }, { status: 401 }))
+  await assert.rejects(removeMistake('q1'), { status: 401, code: 'UNAUTHENTICATED' })
 })

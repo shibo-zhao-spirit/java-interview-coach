@@ -26,6 +26,7 @@ export interface Workspace {
 }
 
 interface Original {
+  questionId: string
   prompt: string
   category: string
   title: string
@@ -72,11 +73,50 @@ export interface Session {
 }
 
 export interface Report {
+  sessionId: string
   scoreStatus: 'SCORED' | 'DEGRADED' | 'PARTIAL'
   totalScore: number | null
   maxScore: number
   scoredMaxScore: number
   questions: { id: string, originalQuestion: Original, followUpCount: number, result: Result }[]
+}
+
+export const scoreLabels = { SCORED: '完整评分', PARTIAL: '部分评分', DEGRADED: '未评分' }
+export type ReviewSection = 'history' | 'mistakes'
+
+export interface HistoryItem {
+  sessionId: string
+  category: string | null
+  questionCount: number
+  scoreStatus: Report['scoreStatus']
+  totalScore: number | null
+  scoredMaxScore: number
+  settledAt: string
+}
+
+export interface Mistake {
+  questionId: string
+  title: string
+  category: string
+  latestScore: number | null
+  bestScore: number | null
+  maxScore: number | null
+  latestSessionId: string | null
+  reportAvailable: boolean
+  updatedAt: string
+}
+
+export function reviewPage(section: ReviewSection, cursor: string | null) {
+  const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : ''
+  return api<{ items: (HistoryItem | Mistake)[], nextCursor: string | null, hasMore: boolean }>(section + query)
+}
+
+export function loadReport(sessionId: string) {
+  return api<Report>('sessions/' + encodeURIComponent(sessionId) + '/report')
+}
+
+export function removeMistake(questionId: string) {
+  return api<void>('mistakes/' + encodeURIComponent(questionId), { method: 'DELETE' })
 }
 
 export class ApiError extends Error {

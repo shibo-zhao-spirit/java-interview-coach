@@ -72,7 +72,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | 6 追问与评分结算 | [五项验收](docs/MODULE-6-ACCEPTANCE.md)通过，含合并评分、恢复、并发幂等、本轮报告和 30 份本地分档样本 |
 | 7 降级、预算与限流 | 已完成：预算与持久化熔断、超时与重启后参考答案降级、三类接口短窗限流 |
 | 8 历史与错题本 | 已完成：低分自动入本、历史与快照报告、错题本分页与移除 |
-| 9 前端联调 | 本模块练习与本轮报告已可用，完整站点联调待进行 |
+| 9 前端联调 | 已完成工作台、登录建轮、追问恢复、报告、历史记录和错题本。Chrome 与隔离 PostgreSQL 16 联调通过。 |
 | 10 部署上线 | 未开始 |
 
 ## 验证
@@ -84,7 +84,17 @@ cd D:\Project\java-interview-coach\backend
 D:\develop\apache-maven-3.9.4\bin\mvn.cmd clean test
 cd ..\frontend
 npm install
+npm test
 npm run build
 ```
 
-本地测试使用 H2、Mock 和本地 HTTP 模拟服务。尚未用真实 DeepSeek 评估评分准确率，未实测 Docker Compose 与 PostgreSQL。实际端口为后端 8080、前端 5173。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。
+后端自动化测试使用 H2、Mock 和本地 HTTP 模拟服务。前端测试使用 Node.js 内置测试运行器和 TypeScript 类型剥离，本次验证使用 Node.js 24。实际端口为后端 8080、前端 5173。题库文件默认 `backend/src/main/resources/questions.json`，启动时幂等导入，可用环境变量 `QUESTIONS_PATH` 覆盖路径。
+
+### 模块 9 浏览器验收
+
+本次使用 Chrome、Vite、Spring Boot 和独立的 PostgreSQL 16.16 空库，Flyway 成功执行 V1–V7。仅在本机回环地址的 HTTP 验收环境中设置 `APP_COOKIE_SECURE=false` 和 `APP_MOCK_ENABLED=true`。未调用付费模型，未验证 Docker Compose 部署和真实模型评分准确率。
+
+1. 注册测试账号，退出后重新登录，选择 JVM 建立 5 题练习。初答后在追问中刷新，核对原题、回答和追问，确认没有重发答案。练习中切换到历史记录再返回，草稿仍在。
+2. 每题初答和两次补充均使用未覆盖要点的回答。在本轮结算前检查错题没有报告入口。结算后从历史记录重开报告，核对轮次 ID 和完整报告内容。再从错题本定位到对应题目，确认移除后重新进入列表检查结果。
+3. 为快速覆盖边界情况，验收进程单独设置 `API_BURST_WINDOW_SECONDS=4`、`API_BURST_ANSWER_LIMIT=5`、`AI_DAILY_BUDGET_UNITS=2250`。触发 429 后核对倒计时和草稿，等待后手动提交。首轮 15 次 Mock 评估用完预算后，再完成登录用户 5 题和游客 3 题，核对参考答案和未评分报告。
+4. 验收时将历史和错题请求的 `limit` 分别设为 1 和 2，使用真实响应中的 `nextCursor` 加载后续记录。工作台默认使用后端页大小。

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import type { Workspace } from './practice'
+import type { ReviewSection, Workspace } from './practice'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ workspace?: Workspace, busy: boolean, active: boolean }>()
-const emit = defineEmits<{ account: [], create: [] }>()
+const props = defineProps<{ workspace?: Workspace, busy: boolean, active: boolean, review?: ReviewSection }>()
+const emit = defineEmits<{ account: [], create: [], review: [section: ReviewSection] }>()
 const media = window.matchMedia('(max-width: 760px)')
 const narrow = ref(media.matches)
 const collapsed = ref(false)
@@ -40,10 +40,12 @@ function close() {
       </div>
       <nav aria-label="练习">
         <button class="new" :disabled="busy || !workspace" @click="close(); emit('create')">
-          <Icon name="plus" />新建练习
+          <Icon name="plus" />{{ active && review ? '继续练习' : '新建练习' }}
         </button>
-        <button disabled><Icon name="history" />历史记录<small aria-hidden="true">待开放</small></button>
-        <button disabled><Icon name="book" />错题本<small aria-hidden="true">待开放</small></button>
+        <button :disabled="busy || !workspace" :aria-current="review === 'history' ? 'page' : undefined"
+          @click="close(); emit('review', 'history')"><Icon name="history" />历史记录</button>
+        <button :disabled="busy || !workspace" :aria-current="review === 'mistakes' ? 'page' : undefined"
+          @click="close(); emit('review', 'mistakes')"><Icon name="book" />错题本</button>
       </nav>
       <div v-if="workspace" class="account">
         <Icon name="user" />
@@ -55,12 +57,12 @@ function close() {
     </div>
   </component>
 
-  <div class="workspace" :class="{ practicing: active }">
+  <div class="workspace" :class="{ practicing: active && !review }">
     <header>
       <button class="icon-button" :aria-label="narrow || collapsed ? '展开侧栏' : '收起侧栏'" @click="toggle">
         <Icon :name="narrow ? 'menu' : 'panel'" />
       </button>
-      <strong>{{ active ? '练习中' : '面试工作台' }}</strong>
+      <strong>{{ active && !review ? '练习中' : '面试工作台' }}</strong>
       <div v-if="workspace" class="meta">
         <span v-if="workspace.config.mockEnabled" class="tag">模拟评分</span>
         <span class="quota"><Icon name="quota" />今日剩余 {{ workspace.config.remainingSessionsToday }} / {{ dailyLimit }} 轮</span>
@@ -73,6 +75,7 @@ function close() {
 <style scoped>
 .sidebar {
   flex: 0 0 244px;
+  min-width: 0;
   background: white;
   color: inherit;
   border: 0;
@@ -90,8 +93,7 @@ function close() {
 nav { margin: 16px 0 32px; display: grid; gap: 8px }
 nav button { justify-content: flex-start; padding: 11px 15px; font-weight: 500; font-size: 15px }
 nav .new { border: 1px solid var(--line); font-weight: 600; margin-bottom: 6px }
-nav button:disabled { opacity: 1; cursor: not-allowed }
-nav small { margin-left: auto; font-size: 12px; font-weight: 400 }
+nav button[aria-current] { border-color: black; font-weight: 600 }
 .account { margin-top: auto; padding: 18px 6px; border-top: 1px solid var(--line); font-size: 14px; gap: 9px }
 .account span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .account button { padding: 5px 12px; border: 1px solid var(--line); font-size: 13px }
@@ -109,6 +111,8 @@ main { max-width: 876px; padding: 0 32px; margin: clamp(38px, 7vh, 84px) auto 56
   margin-block: clamp(14px, 3vh, 32px) 0;
 }
 @media (max-width: 760px) {
+  /* 视口变窄时先让出侧栏空间，避免等待 matchMedia 回调的一帧横向溢出。 */
+  aside.sidebar { display: none }
   dialog.sidebar { position: fixed; margin: 0; width: min(284px, 90vw); max-height: none; border: 0 }
   header { padding: 0 16px 0 10px; height: 58px; gap: 6px }
   .meta { gap: 10px; font-size: 12px }
