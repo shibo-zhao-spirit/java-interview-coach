@@ -10,6 +10,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.HashMap;
+import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shibo.coach.mapper.QuestionMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,6 +30,8 @@ class QuestionImportServiceTest {
     QuestionSnapshotService snapshotService;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired QuestionMapper questions;
+    @Autowired QuestionAccessService access;
 
     @BeforeEach
     void clean() {
@@ -144,8 +152,96 @@ class QuestionImportServiceTest {
     }
 
     @Test
+    void packagedBankContainsOnlyPublicQuestionsAndNoOwnerAddresses() throws Exception {
+        var main = new ClassPathResource("questions.json").getContentAsByteArray();
+        var rows = new ObjectMapper().readTree(main).get("questions");
+        assertEquals(53, rows.size());
+        for (var row : rows) {
+            assertEquals("public", row.path("visibility").asText());
+            assertTrue(row.path("ownerEmail").asText("").isBlank());
+            assertTrue(!row.at("/criteria/0/followupPrompt").asText().contains("说说来源"));
+        }
+        assertEquals(53, service.importFrom(new ByteArrayInputStream(main)).inserted());
+        assertEquals(53, service.importFrom(new ByteArrayInputStream(main)).unchanged());
+    }
+
+    @Test
+    void upgradeKeepsAllTenIdsAndPreservesPublicAndOwnerOnlyCounts() throws Exception {
+        var json = new ObjectMapper();
+        var main = new ClassPathResource("questions.json").getContentAsByteArray();
+        var publicCounts = Map.of("Java基础与集合", 13L, "JVM", 4L, "并发", 5L, "MySQL", 5L, "Redis", 4L,
+                "Spring", 9L, "计算机基础", 4L, "项目与场景题", 9L);
+        var users = java.util.List.of(UUID.randomUUID(), UUID.randomUUID());
+        var privatePath = Path.of("../private-bank/questions.private.json");
+        byte[] privateData;
+        if (Files.isRegularFile(privatePath)) {
+            privateData = Files.readAllBytes(privatePath);
+        } else {
+            // CI 只用合成数据，私有文件和所有者邮箱不进入测试资源。
+            String[] fixtures = java.util.stream.IntStream.range(0, 72).mapToObj(i ->
+                    question("PRIVATE-" + i, "测试题").replace("Java基础", "测试分类" + (i < 33 ? 1 : i < 39 ? 2 : 3))
+                            .replace("\"public\"", "\"private\"")
+                            .replace("\"ownerEmail\":null", "\"ownerEmail\":\"owner@example.test\""))
+                    .toArray(String[]::new);
+            privateData = file(fixtures).getBytes(StandardCharsets.UTF_8);
+        }
+        var rows = json.readTree(privateData).path("questions");
+        assertEquals(72, rows.size());
+        var owner = rows.get(0).path("ownerEmail").asText();
+        var allCounts = new HashMap<>(publicCounts);
+        for (var row : rows) {
+            assertTrue(owner.equals(row.path("ownerEmail").asText()));
+            allCounts.merge(row.path("category").asText(), 1L, Long::sum);
+        }
+        assertEquals(11, allCounts.size());
+        jdbc.update("INSERT INTO users(id,email,password_hash) VALUES (?,?,?), (?,?,?)",
+                users.getFirst(), owner, "hash", users.getLast(), "other@example.test", "hash");
+        try (var legacy = new ClassPathResource("legacy-seeds.json").getInputStream()) {
+            service.importFrom(legacy);
+        }
+        Map<String, UUID> oldIds = new HashMap<>();
+        QuestionImportService.LEGACY.forEach((code, legacy) ->
+                oldIds.put(code, questions.findByCode(legacy).orElseThrow().getId()));
+        var migrated = service.importBank(new ByteArrayInputStream(main), new ByteArrayInputStream(privateData));
+        assertEquals(new QuestionImportService.ImportResult(115, 10, 0), migrated);
+        oldIds.forEach((code, id) -> assertEquals(id, questions.findByCode(code).orElseThrow().getId()));
+        int criteria = count("question_criteria");
+        var repeat = service.importBank(new ByteArrayInputStream(main), new ByteArrayInputStream(privateData));
+        assertEquals(new QuestionImportService.ImportResult(0, 0, 125), repeat);
+        assertEquals(125, count("questions"));
+        assertEquals(criteria, count("question_criteria"));
+        for (var user : new UUID[]{null, users.getLast(), users.getFirst()}) {
+            boolean isOwner = users.getFirst().equals(user);
+            var counts = new HashMap<String, Long>();
+            for (var c : questions.findVisibleCategories(user)) counts.put(c.getCategory(), c.getQuestionCount());
+            assertTrue(counts.equals(isOwner ? allCounts : publicCounts));
+            assertEquals(isOwner ? 125 : 53, questions.findVisible(user).size());
+            assertEquals(isOwner ? 125 : 53, access.listVisibleQuestionIds(user).size());
+            for (var row : rows) {
+                var id = questions.findByCode(row.get("code").asText()).orElseThrow().getId();
+                assertEquals(isOwner, access.canAccess(id, user));
+            }
+        }
+    }
+
+    @Test
+    void supplementalBankCannotInjectPublicQuestionsOrChangeOwner() {
+        var source = file(question("PUB", "公共"));
+        assertThrows(QuestionImportService.QuestionImportException.class,
+                () -> service.importBank(json(source), json(file(question("OTHER", "错误")))));
+        assertEquals(0, count("questions"));
+        jdbc.update("INSERT INTO users(id,email,password_hash) VALUES (?,?,?)",
+                UUID.randomUUID(), "owner@example.test", "hash");
+        var priv = question("PUB", "私有").replace("\"public\"", "\"private\"")
+                .replace("\"ownerEmail\":null", "\"ownerEmail\":\"owner@example.test\"");
+        service.importFrom(json(file(priv)));
+        assertThrows(QuestionImportService.QuestionImportException.class, () -> service.importFrom(json(source)));
+        assertEquals("private", questions.findByCode("PUB").orElseThrow().getVisibility());
+    }
+
+    @Test
     void seedFileImportsAndSnapshotWorks() throws Exception {
-        try (var in = new ClassPathResource("questions.json").getInputStream()) {
+        try (var in = new ClassPathResource("legacy-seeds.json").getInputStream()) {
             assertEquals(10, service.importFrom(in).inserted());
         }
         UUID id = jdbc.queryForObject(

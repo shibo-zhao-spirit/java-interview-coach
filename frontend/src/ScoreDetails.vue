@@ -42,6 +42,11 @@ const reasons: Record<string, string> = {
             </div>
             <small>权重 {{ point.weight }} <template v-if="point.score != null">· {{ point.score }}/5</template></small>
           </div>
+          <p v-if="point.conceptError || (point.initialMissing && point.supplementedAt)" class="evidence">
+            {{ point.conceptError ? '初答概念错误' : '初答未完整覆盖' }}
+            <template v-if="point.initialScore != null"> · 初答 {{ point.initialScore }}/5</template>
+            <template v-if="point.supplementedAt"> · 补答最高 4/5</template>
+          </p>
           <template v-if="point.sources?.length">
             <p v-for="(source, index) in point.sources" :key="index" class="evidence">
               {{ source.turn ? '第 ' + source.turn + ' 次追答' : '初答' }} “{{ source.quote }}”

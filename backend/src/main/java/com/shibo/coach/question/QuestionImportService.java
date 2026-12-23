@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,6 +41,14 @@ public class QuestionImportService {
             "visibility", "ownerEmail", "active", "criteria");
     private static final Set<String> CRITERION_FIELDS = Set.of(
             "code", "description", "weight", "ambiguityHint", "followupPrompt");
+
+    // 只迁移这批已核对的旧种子。保持原题 UUID，历史轮次仍使用各自的快照。
+    static final Map<String, String> LEGACY = Map.of(
+            "JAVA-001", "JAVA-HASHMAP-001", "JAVA-005", "JAVA-EQUALS-001",
+            "JVM-001", "JVM-MEMORY-001", "CONC-001", "CONC-THREADPOOL-001",
+            "CONC-002", "CONC-SYNC-001", "MYSQL-001", "MYSQL-INDEX-001",
+            "MYSQL-004", "MYSQL-TXN-001", "REDIS-001", "REDIS-CONSISTENCY-001",
+            "REDIS-002", "REDIS-CACHE-001", "SPRING-004", "SPRING-TXN-001");
 
     private final QuestionMapper questionMapper;
     private final QuestionCriteriaMapper criteriaMapper;
@@ -74,10 +84,45 @@ public class QuestionImportService {
 
     @Transactional
     public ImportResult importFrom(InputStream in) {
-        List<ParsedQuestion> questions = parseAndValidate(in);
+        return importBank(in, null);
+    }
+
+    @Transactional
+    public ImportResult importBank(InputStream in, InputStream privateFile) {
+        var questions = new ArrayList<>(parseAndValidate(in));
+        Set<String> codes = new HashSet<>();
+        questions.forEach(q -> codes.add(q.code()));
+        if (privateFile != null) {
+            for (var q : parseAndValidate(privateFile)) {
+                if (!"private".equals(q.visibility()) || !codes.add(q.code())) {
+                    throw new QuestionImportException("私有题库只能包含不与主库重复的私有题");
+                }
+                questions.add(q);
+            }
+        }
+        for (var entry : LEGACY.entrySet()) {
+            if (codes.contains(entry.getKey()) && codes.contains(entry.getValue())) {
+                throw new QuestionImportException("新旧种子编码不能同时出现在导入文件中");
+            }
+        }
         int inserted = 0, updated = 0, unchanged = 0;
         for (ParsedQuestion q : questions) {
             Question existing = questionMapper.findByCode(q.code()).orElse(null);
+            if (existing != null && (!existing.getVisibility().equals(q.visibility())
+                    || !Objects.equals(existing.getOwnerUserId(), q.ownerUserId()))) {
+                throw new QuestionImportException("题目编码已被其他可见范围或所有者使用");
+            }
+            if ("public".equals(q.visibility()) && LEGACY.containsKey(q.code())) {
+                var old = questionMapper.findByCode(LEGACY.get(q.code()))
+                        .filter(row -> "public".equals(row.getVisibility())).orElse(null);
+                if (existing == null) {
+                    existing = old;
+                } else if (old != null && old.isActive()) {
+                    // 兼容此前已分别导入过两版的库，保留旧记录上的历史引用。
+                    old.setActive(false);
+                    questionMapper.updateById(old);
+                }
+            }
             if (existing == null) {
                 UUID id = UUID.randomUUID();
                 Question question = new Question(id, q.code(), q.category(), q.title(), q.prompt(),
@@ -119,7 +164,7 @@ public class QuestionImportService {
         try {
             root = mapper.readTree(in);
         } catch (IOException e) {
-            throw new QuestionImportException("questions.json 不是合法 JSON: " + e.getMessage());
+            throw new QuestionImportException("questions.json 不是合法 JSON");
         }
         if (root == null || !root.isObject()) {
             throw new QuestionImportException("questions.json 根节点必须是对象");
@@ -174,7 +219,7 @@ public class QuestionImportService {
             String email = ownerNode.asText().trim().toLowerCase();
             User owner = userMapper.findByEmail(email).orElse(null);
             if (owner == null) {
-                throw new QuestionImportException(code + ": ownerEmail 对应用户不存在: " + email);
+                throw new QuestionImportException(code + ": ownerEmail 对应用户不存在");
             }
             ownerUserId = owner.getId();
         } else if (ownerNode != null && !ownerNode.isNull()

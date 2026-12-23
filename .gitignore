@@ -1,4 +1,7 @@
 .env
+/private-bank/
+/bank-backup/
+**/questions.private.json
 backend/target/
 frontend/node_modules/
 frontend/dist/

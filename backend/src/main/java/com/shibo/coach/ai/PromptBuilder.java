@@ -38,6 +38,9 @@ public class PromptBuilder {
                 合并初答与全部追答，逐项判断。criteria 必须恰好包含下面给出的每个 code 一次。
                 逐点计分，允许同义表达、英文标识符、步骤和场景列举。答非所问、完全错误或没回答为 0，
                 相关但含糊 1，覆盖少量关键内容 2，核心正确缺次要内容 3，主要内容完整仅漏细节 4，完整准确 5。
+                每项必填布尔值 conceptError。明确说反原理、混淆概念或下错误结论为 true，必须指出原话，
+                该点计 0 至 2 分并标缺口。单纯漏答、答不全、明确表示不会、答非所问不算概念错误，填 false。
+                没有可逐字核实的证据不得给满分。补答最多恢复到该点 4 分，由后端再次执行上限。
                 分数和缺口分开判断。3、4 分仍有可补缺口时 missing=true，5 分不得标缺失。
                 例如只说 HashMap 非线程安全，未说并发替代方案为 3 分，只需补问替代方案。
                 count++ 与 i++、DB_TRX_ID 与 trx_id、DB_ROLL_PTR 与 roll_pointer 含义等价，流程须检查顺序。
@@ -55,12 +58,13 @@ public class PromptBuilder {
                 按原题实际考查内容判断 kind，不按分类。纯定义、区别、作用、约定为 BASIC；
                 有可延伸的原理、机制、边界或实践取舍为 MECHANISM。基础题回答不全或概念混淆时，
                 至少一个相关点应为 missing，完全答不出或跑题时不要把重复题干当作有效回答。
-                基础题完整准确时直接评分。基础题部分正确时至多引导纠正一次；完全答不出时由后端只给方向提示一次，
+                基础题完整准确时直接评分。基础题部分正确时至多引导纠正一次；完全答不出或跑题时必须在 probe 中给出当前题独有的方向提示问句，
+                选用题干中的具体技术名词、对比对象或具体场景，引导回忆，禁止通用模板、直接给结论或照抄评分点。
                 不提供答案，提示后的总分上限由后端控制。禁止因提示而重复扣分。
                 机制题只在初答无缺口且加权得分达到80%时现场设计深挖 probe（包括满分）。
                 选一个现有要点 code，承接初答，提出一个尚未回答的原理、边界或实战问题。
                 初答输出格式如下，替换示例 code 和引文。
-                {"kind":"MECHANISM","criteria":[{"code":"...","score":5,"evidence":"初答原文","evidenceAt":0,"missing":false}],
+                {"kind":"MECHANISM","criteria":[{"code":"...","score":5,"evidence":"初答原文","evidenceAt":0,"missing":false,"conceptError":false}],
                 "followupCode":null,"probe":{"code":"...","prompt":"...？"}}
                 """ : """
                 这是第 %d 次追答，只返回所列尚未确认的要点，已确认的分数和引文由后端保留。
@@ -68,7 +72,7 @@ public class PromptBuilder {
                 禁止拼接多轮原文、改写、加省略号或标点。本次无新增依据的项返回 score=0、missing=true、
                 evidence 为空串、evidenceAt 为 null，后端会保留已有部分分。不要再深挖。
                 追答输出格式如下，替换示例 code 和引文。
-                {"criteria":[{"code":"...","score":5,"evidence":"本次追答原文","evidenceAt":%d,"missing":false}],
+                {"criteria":[{"code":"...","score":4,"evidence":"本次追答原文","evidenceAt":%d,"missing":false,"conceptError":false}],
                 "followupCode":null,"probe":null}
                 """.formatted(turn, turn, turn);
         }

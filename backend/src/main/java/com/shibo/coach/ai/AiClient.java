@@ -89,7 +89,12 @@ public interface AiClient {
     }
 
     record CriterionScore(String code, Integer score, String evidence, boolean missing, Integer evidenceAt,
-                          boolean evidenceUnavailable) {
+                          boolean evidenceUnavailable, boolean conceptError) {
+        public CriterionScore(String code, Integer score, String evidence, boolean missing, Integer evidenceAt,
+                              boolean evidenceUnavailable) {
+            this(code, score, evidence, missing, evidenceAt, evidenceUnavailable, false);
+        }
+
         public CriterionScore(String code, Integer score, String evidence, boolean missing, Integer evidenceAt) {
             this(code, score, evidence, missing, evidenceAt, false);
         }

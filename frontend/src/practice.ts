@@ -56,6 +56,9 @@ export interface Result {
     weight: number
     score: number | null
     evidence: string
+    initialScore?: number | null
+    conceptError?: boolean
+    initialMissing?: boolean
     evidenceAt?: number | null
     sources?: { turn: number, quote: string }[] | null
     deepEvidence?: string | null

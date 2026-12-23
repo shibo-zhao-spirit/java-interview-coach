@@ -130,8 +130,16 @@ public class BudgetedAi {
         var extra = retry.get().result();
         var replacements = extra.criteria().stream().filter(c -> c.score() != null)
                 .collect(Collectors.toMap(AiClient.CriterionScore::code, c -> c));
-        var scores = result.criteria().stream().map(c -> c.score() == null
-                ? replacements.getOrDefault(c.code(), c) : c).toList();
+        var scores = result.criteria().stream().map(c -> {
+            var replacement = replacements.get(c.code());
+            if (c.score() != null || replacement == null) return c;
+            // 补评只为补回缺失分数，不能抹去首轮识别到的概念错误。
+            if (c.conceptError() && !replacement.conceptError()) {
+                return new AiClient.CriterionScore(c.code(), replacement.score(), replacement.evidence(), true,
+                        replacement.evidenceAt(), replacement.evidenceUnavailable(), true);
+            }
+            return replacement;
+        }).toList();
         var depth = request.deepTarget() == null ? result.deepGrade() : extra.deepGrade();
         int repaired = replacements.size() + (depth != null && depth.score() != null ? 1 : 0);
         log.info("评分修正 interaction={} turn={} reason=SCORE_REPAIRED count={} pending={}",

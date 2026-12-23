@@ -62,11 +62,15 @@ def verify_result(q, mode):
             continue
         check(0 <= point["score"] <= 5, "评分点超出范围。")
         print(f"  {point['description']}  {point['score']}/5")
+        if point.get("supplementedAt") or point.get("conceptError") or not point.get("evidence"):
+            check(point["score"] <= 4, "补答、初答概念错误或无核实引文的评分点超过 4 分。")
+        if point.get("initialScore") is not None:
+            print(f"    初答 {point['initialScore']}/5" + ("，概念错误" if point.get("conceptError") else ""))
         sources = point.get("sources") or []
         if point["score"] and not point.get("evidence"):
             check(point.get("evidenceAt") is None and not point.get("supplementedAt"),
                   "无引文的评分点不应标注来源。")
-            print("    引文未核实，保留分数。")
+            print("    引文未核实，该点最高 4 分。")
         for source in sources:
             turn, quote = source["turn"], source["quote"]
             check(quote and quote in answers[turn], "引文不属于标注的回答。")

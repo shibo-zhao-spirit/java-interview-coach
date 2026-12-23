@@ -3,6 +3,7 @@ package com.shibo.coach.question;
 import com.shibo.coach.config.AppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.io.Resource;
@@ -20,9 +21,12 @@ public class QuestionImportRunner implements ApplicationRunner {
     private final QuestionImportService service;
     private final ResourceLoader resourceLoader;
     private final AppProperties properties;
+    private final String privatePath;
 
     public QuestionImportRunner(QuestionImportService service, ResourceLoader resourceLoader,
-                                AppProperties properties) {
+                                AppProperties properties,
+                                @Value("${app.private-questions-path:}") String privatePath) {
+        this.privatePath = privatePath;
         this.service = service;
         this.resourceLoader = resourceLoader;
         this.properties = properties;
@@ -36,8 +40,10 @@ public class QuestionImportRunner implements ApplicationRunner {
             log.warn("题库文件不存在，跳过导入: {}", path);
             return;
         }
-        try (InputStream in = resource.getInputStream()) {
-            service.importFrom(in);
+        Resource extra = privatePath.isBlank() ? null : resourceLoader.getResource(privatePath);
+        try (InputStream in = resource.getInputStream();
+             InputStream personal = extra != null && extra.exists() ? extra.getInputStream() : null) {
+            service.importBank(in, personal);
         }
     }
 }

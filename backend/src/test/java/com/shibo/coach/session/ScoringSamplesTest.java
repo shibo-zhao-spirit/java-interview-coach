@@ -66,7 +66,7 @@ class ScoringSamplesTest {
     @MethodSource("samples")
     void ranksThreeAnswersForEachSeed(Sample sample) throws IOException {
         ObjectMapper json = new ObjectMapper();
-        try (var input = new ClassPathResource("questions.json").getInputStream()) {
+        try (var input = new ClassPathResource("legacy-seeds.json").getInputStream()) {
             for (JsonNode row : json.readTree(input).get("questions")) {
                 if (!row.get("code").asText().equals(sample.code())) continue;
                 var items = row.get("criteria").spliterator();

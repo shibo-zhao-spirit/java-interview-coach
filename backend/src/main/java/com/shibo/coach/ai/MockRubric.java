@@ -26,6 +26,9 @@ public final class MockRubric {
     private static final String CAPACITY = "(?<![0-9])64(?![0-9])";
     private static final String UNTREE = "(?<![0-9])6(?![0-9])|六个";
     private static final Map<String, List<Pattern>> RULES = Map.ofEntries(
+            rule("equality", "基本类型|基本数据类型", "值|数值", "引用|对象", "地址|同一个对象|同一对象"),
+            rule("equals_rule", "equals", "hashcode", "相等|相同|一致", "必须|同时|相等|相同"),
+            rule("hash_collection", "hashmap|hashset|集合", "桶|定位|下标|散列", "重复|找不到|查不到|取不到|丢失"),
             rule("structure", "数组|array", "链表|linkedlist", "红黑树|红黑二叉树|redblacktree"),
             rule("put_flow", "hash|哈希|散列", "桶|下标|索引", "equals", "覆盖|替换|更新|挂链"),
             rule("resize", "(?<![0-9])0[.]75(?![0-9])|(?<![0-9])75%|四分之三", "两倍|二倍|(?<![0-9])2倍|翻倍|一倍|扩大1倍|[×*]2|double"),
@@ -82,11 +85,98 @@ public final class MockRubric {
     private static final Pattern POLICIES = Pattern.compile("abortpolicy|callerrunspolicy|discard(?:oldest)?policy");
     private static final Pattern DENIAL = Pattern.compile("^(?:我)?(?:暂时)?(?:不清楚|不知道|答不出|不会|没学过)[。!！]*$");
 
-    static CriterionScore evaluate(Criterion criterion, List<String> history, String answer, String question) {
+    // point_1 等仅在一道题内唯一。只有同时匹配题干和要点时才复用对应的专用规则。
+    public static String rubricKey(String question, Criterion criterion) {
         String code = criterion.code();
+        if (!code.matches("point_[1-5]")) return code;
+        String topic = normalize(question);
+        String item = normalize(criterion.description());
+        if (topic.contains("hashmap") && topic.contains("底层原理")) {
+            if (item.startsWith("数据结构")) return "structure";
+            if (item.startsWith("put")) return "put_flow";
+            if (item.contains("扩容")) return "resize";
+            if (item.contains("线程不安全")) return "thread_safety";
+        }
+        if (topic.contains("equals") && topic.contains("hashcode")) {
+            if (item.startsWith("==")) return "equality";
+            if (item.startsWith("重写")) return "equals_rule";
+            if (item.contains("hashset")) return "hash_collection";
+        }
+        if (topic.contains("线程池")) {
+            if (item.contains("executors")) return "executors_risk";
+            if (item.startsWith("七大参数")) return "params";
+            if (item.contains("执行顺序")) return "flow";
+            if (item.startsWith("四种拒绝")) return "reject_policies";
+        }
+        if (topic.contains("volatile")) {
+            if (item.startsWith("volatile")) return "volatile_semantics";
+            if (item.startsWith("i++")) return "atomicity";
+        }
+        if (topic.contains("mvcc") && item.startsWith("mvcc")) return "mvcc_mechanism";
+        if (topic.contains("内存结构")) {
+            if (item.startsWith("五大区域")) return "areas";
+            if (item.contains("共享")) return "shared_private";
+            if (item.contains("元空间")) return "metaspace";
+        }
+        if (topic.contains("索引失效")) {
+            if (item.contains("隐式")) return "function_conversion";
+            if (item.contains("like")) return "like_or";
+        }
+        if (topic.contains("一致性") && topic.contains("缓存")) {
+            if (item.contains("cacheaside")) return "cache_aside";
+            if (item.contains("先删")) return "order_reason";
+            if (item.contains("兜底")) return "fallback";
+        }
+        if (topic.contains("穿透") && topic.contains("雪崩")) {
+            if (item.startsWith("穿透")) return "penetration";
+            if (item.startsWith("击穿")) return "breakdown";
+            if (item.startsWith("雪崩")) return "avalanche";
+            if (item.contains("区别")) return "distinction";
+        }
+        if (topic.contains("transactional")) {
+            if (item.contains("自调用")) return "self_invocation";
+            if (item.contains("受检")) return "exception_rules";
+        }
+        return code;
+    }
+
+    private static boolean contradiction(String key, String text) {
+        return switch (key) {
+            case "equality" -> text.matches(".*(?:引用类型|对象|==).{0,8}(?:比较|比|判断)(?:的是)?(?:内容|值)(?!的副本).*")
+                    && !text.contains("基本类型");
+            case "equals_rule", "contract" -> text.matches(".*(?:只重写equals就|不(?:需要|用|必)重写hashcode|"
+                    + "hashcode(?:相同|一样|相等)[,，]?equals(?:就|也|必然|一定|肯定)+(?:相同|一样|相等|为true)|反之亦然).*");
+            case "thread_safety" -> text.matches(".*(?<!concurrent)hashmap(?:是|本身是|保证)线程安全.*");
+            case "atomicity", "volatile_semantics" -> text.matches(".*volatile(?:能|可以)?保证(?:i\\+\\+|自增)?(?:的)?原子性.*");
+            default -> false;
+        };
+    }
+
+    // 其他题从当前要点提取技术词和短语。通用题干、文件来源不能单独得分。
+    private static CriterionScore localCoverage(Criterion c, List<String> history, String answer, String question) {
+        String desc = normalize(c.description()).replaceFirst("^.*?要能(?:按顺序)?说清[:：]", "");
+        String topic = normalize(question);
+        var tokens = Pattern.compile("[a-z][a-z0-9_+#]*|[0-9]+|(?=([\\p{IsHan}]{2}))")
+                .matcher(desc).results().map(m -> m.group(1) == null ? m.group() : m.group(1))
+                .filter(t -> t.length() > 1 && !topic.contains(t) && !"可以|什么|为什么|需要|怎么|使用|如何".contains(t))
+                .distinct().toList();
+        String current = normalize(answer);
+        String before = normalize(String.join("，", history));
+        long added = tokens.stream().filter(t -> current.contains(t) && !before.contains(t)).count();
+        if (added == 0) return new CriterionScore(c.code(), 0, "", true);
+        long hits = added + tokens.stream().filter(before::contains).count();
+        int score = Math.max(1, (int) (5 * hits / tokens.size()));
+        return new CriterionScore(c.code(), score, answer.strip(), score < 5, history.size());
+    }
+
+    static CriterionScore evaluate(Criterion criterion, List<String> history, String answer, String question) {
+        String code = rubricKey(question, criterion);
         int turn = history.size();
+        if (contradiction(code, normalize(answer))) {
+            return new CriterionScore(criterion.code(), 0, answer.strip(), true, turn, false, true);
+        }
         if (answer.contains(criterion.description())) {
-            return new CriterionScore(code, 5, criterion.description(), false, turn);
+            return new CriterionScore(criterion.code(), 5, criterion.description(), false, turn);
         }
         List<Pattern> rules = RULES.get(code);
         if (rules == null && normalize(question).contains("final")) {
@@ -95,10 +185,12 @@ public final class MockRubric {
             else if (desc.contains("方法")) rules = rule(code, "方法", "不能|不可", "重写|覆写").getValue();
             else if (desc.contains("类")) rules = rule(code, "类", "不能|不可", "继承").getValue();
         }
-        var absent = new CriterionScore(code, 0, "", true);
-        if (rules == null || DENIAL.matcher(normalize(answer)).matches()) return absent;
+        var absent = new CriterionScore(criterion.code(), 0, "", true);
+        if (DENIAL.matcher(normalize(answer)).matches()) return absent;
+        if (rules == null) return code.startsWith("point_") ? localCoverage(criterion, history, answer, question) : absent;
         String before = normalize(String.join("，", history));
         String current = normalize(answer);
+        if (contradiction(code, before)) before = "";
         int previous = score(code, rules, before);
         int standalone = score(code, rules, current);
         // 只把确实增加覆盖的本轮原话交给评估器。未增补时保留原有分数和来源。
@@ -106,7 +198,7 @@ public final class MockRubric {
         int value = prefix.isEmpty() ? standalone : score(code, rules, prefix + current);
         if (value <= previous) return absent;
         String quote = locate(answer, code, rules, prefix, value);
-        return new CriterionScore(code, value, quote, value < 5, turn);
+        return new CriterionScore(criterion.code(), value, quote, value < 5, turn);
     }
 
     private static int score(String code, List<Pattern> parts, String text) {

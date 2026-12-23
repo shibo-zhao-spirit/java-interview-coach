@@ -21,8 +21,12 @@ class FollowupPolicyTest {
     private final MockAiClient mock = new MockAiClient();
 
     private QuestionSnapshot seed(String code) throws IOException {
+        return load("legacy-seeds.json", code);
+    }
+
+    private QuestionSnapshot load(String resource, String code) throws IOException {
         var json = new ObjectMapper();
-        try (var input = new ClassPathResource("questions.json").getInputStream()) {
+        try (var input = new ClassPathResource(resource).getInputStream()) {
             for (var row : json.readTree(input).path("questions")) {
                 if (!row.path("code").asText().equals(code)) continue;
                 var criteria = List.of(json.treeToValue(row.path("criteria"), CriterionSnapshot[].class));
@@ -211,7 +215,7 @@ class FollowupPolicyTest {
         var done = decide(q, request(q, List.of(answer), List.of(first.prompt()), extra, null), first.assessment());
         assertThat(done.prompt()).isNull();
         var scores = done.assessment().points();
-        assertThat(scores).extracting(Assessment.Point::score).containsExactly(5, 5, 5, 5, 5);
+        assertThat(scores).extracting(Assessment.Point::score).containsExactly(5, 5, 5, 5, 4);
         assertThat(scores).extracting(Assessment.Point::evidenceAt).containsExactly(0, 0, 0, 0, 1);
         assertThat(scores.get(2).evidence()).contains("0.75", "2 倍");
         assertThat(scores.get(3).evidence()).contains("8", "≥ 64", "6", "退化");
@@ -242,6 +246,55 @@ class FollowupPolicyTest {
         assertThat(params.score()).isEqualTo(5);
         assertThat(params.sources()).hasSizeGreaterThan(1).allMatch(e -> e.turn() == 0 && e.quote().length() <= 200);
         assertThat(String.join("", params.sources().stream().map(Assessment.Evidence::quote).toList())).isEqualTo(answer);
+    }
+
+    @Test
+    void newBankRanksFivePathsForTheSameQuestionAndFreezesInitialMistakes() throws IOException {
+        var q = load("questions.json", "JAVA-005");
+        String partial = "==对基本类型比较值，对引用类型比较地址。";
+        String full = partial + "equals相等必须保证hashCode相同。否则HashSet会定位到不同桶，可能重复。";
+        String wrong = "只重写 equals 就可以，不用重写 hashCode。";
+        String[][] samples = {{full}, {partial, full}, {wrong, full}, {"不知道", full}, {"不会", "还是不会"}};
+        double[] expected = {7.0, 6.2, 5.6, 4.2, 0};
+        for (int i = 0; i < samples.length; i++) {
+            var first = decide(q, request(q, List.of(), List.of(), samples[i][0], null), null);
+            Assessment done = first.assessment();
+            if (i == 0) assertThat(first.prompt()).isNull();
+            else {
+                assertThat(first.prompt()).isNotBlank().doesNotContain("这个概念的使用场景", "说说来源");
+                if (i == 2) {
+                    assertThat(done.mode()).isEqualTo(Mode.CORRECTION);
+                    assertThat(done.points().get(1).conceptError()).isTrue();
+                }
+                if (i >= 3) assertThat(first.prompt()).contains("哈希冲突");
+                var after = decide(q, request(q, List.of(samples[i][0]), List.of(first.prompt()),
+                        samples[i][1], null), done);
+                assertThat(after.prompt()).isNull();
+                done = after.assessment();
+            }
+            assertThat(done.totalScore()).as("sample %s", i).isEqualTo(expected[i]);
+            assertThat(done.needsReview()).isEqualTo(i != 0);
+            if (i == 1) assertThat(done.points()).extracting(Assessment.Point::score).containsExactly(5, 4, 4);
+            if (i == 2) {
+                assertThat(done.points().get(1).initialScore()).isZero();
+                assertThat(done.points().get(1).conceptError()).isTrue();
+                assertThat(done.points().get(1).score()).isEqualTo(4);
+            }
+        }
+    }
+
+    @Test
+    void newBankHintsAreSpecificAndModelCanSuggestTheDirection() throws IOException {
+        var q = load("questions.json", "CS-002");
+        var req = request(q, List.of(), List.of(), "不会", null);
+        var missed = mock.evaluate(req, null);
+        var suggestion = new Probe("point_1", "TCP 和 UDP 遇到丢包时，直播和文件下载会各自关心什么？");
+        var basic = new AiResult(missed.criteria(), 0, 1, 1, false, null, QuestionKind.BASIC, suggestion, null);
+        var answer = Assessment.evaluate(req, basic, null);
+        var first = FollowupPolicy.decide(q, req, basic, answer, null);
+        assertThat(first.prompt()).contains(suggestion.prompt());
+        var local = decide(q, req, null);
+        assertThat(local.prompt()).contains("文件下载", "实时语音").doesNotContain("来源", "这个概念");
     }
 
     @Test

@@ -51,7 +51,7 @@ class MistakeBookFlowTest {
     @MockitoBean AiClient ai;
 
     @Test
-    void finalScoreBelowSixtyAddsButExactlySixtyAndAboveNeverCreate() throws Exception {
+    void initialScoreBelowSixtyAddsButExactlySixtyAndAboveNeverCreate() throws Exception {
         var user = register();
         UUID low = seed();
         var first = score(user, low, 2, 3);
@@ -164,6 +164,38 @@ class MistakeBookFlowTest {
         assertThat(report.at("/questions/0/result/outcome").asText()).isEqualTo(outcome);
         assertThat(report.path("totalScore").asDouble()).isEqualTo(recovered ? 60 : 0);
         verify(ai, times(2)).evaluate(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void evenNinetyFivePercentEntersOnlyForAConceptError(boolean wrong) throws Exception {
+        var user = register();
+        UUID id = seed();
+        var round = open(user, id);
+        var initial = new AiClient.AiResult(List.of(
+                new AiClient.CriterionScore("light", 0, wrong ? "证据" : "", true, wrong ? 0 : null, false, wrong),
+                new AiClient.CriterionScore("heavy", 5, "证据", false, 0)), 0, 10, 5, false,
+                "light", AiClient.QuestionKind.BASIC, null, null);
+        when(ai.evaluate(any(), any())).thenReturn(initial, result(5, 5, null));
+        assertThat(submit(round, "first", null)).contains("event: followup");
+        var followup = json.readTree(mvc.perform(get(round.route()).cookie(round.cookie())).andReturn()
+                .getResponse().getContentAsByteArray()).at("/currentQuestion/activeInteractionId").asText();
+        assertThat(submit(round, "second", followup)).contains("event: score", "\"totalScore\":99.0");
+        if (wrong) assertThat(item(user, id)).singleElement().satisfies(row -> assertThat(row.latest()).isEqualTo(99));
+        else assertThat(item(user, id)).isEmpty();
+    }
+
+    @Test
+    void lowInitialScoreStaysInMistakesAfterSuccessfulCorrection() throws Exception {
+        var user = register();
+        UUID id = seed();
+        var round = open(user, id);
+        when(ai.evaluate(any(), any())).thenReturn(result(5, 1, "heavy"), result(5, 5, null));
+        assertThat(submit(round, "first", null)).contains("event: followup");
+        var followup = json.readTree(mvc.perform(get(round.route()).cookie(round.cookie())).andReturn()
+                .getResponse().getContentAsByteArray()).at("/currentQuestion/activeInteractionId").asText();
+        assertThat(submit(round, "second", followup)).contains("event: score", "\"totalScore\":81.0");
+        assertThat(item(user, id)).singleElement().satisfies(row -> assertThat(row.latest()).isEqualTo(81));
     }
 
     @Test

@@ -244,10 +244,7 @@ public class AnswerService {
             if (questions.settleScored(q.getId(), q.getAnswerVersion(), total, scoredMax, scoreJson) != 1) {
                 return false;
             }
-            if (scoredMax == snapshot.maxScore()) {
-                mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, scoredMax,
-                        assessment.hinted());
-            }
+            mistakes.record(prepared.userId(), q.getQuestionId(), q.getSessionId(), total, assessment.needsReview());
             return true;
         }));
         if (scored) {

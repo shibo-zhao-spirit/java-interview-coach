@@ -283,7 +283,7 @@ class ProviderFlowTest {
         var report = json.readTree(mvc.perform(get(url + "/report").cookie(cookie)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray());
         assertThat(report.path("scoreStatus").asText()).isEqualTo("SCORED");
-        assertThat(report.path("totalScore").asDouble()).isEqualTo(15);
+        assertThat(report.path("totalScore").asDouble()).isEqualTo(14.2);
         var rows = report.path("questions");
         assertThat(rows).hasSize(5);
         for (JsonNode row : rows) assertThat(row.at("/result/scoreStatus").asText()).isEqualTo("SCORED");
@@ -294,6 +294,7 @@ class ProviderFlowTest {
         assertThat(rows.at("/3/result/score/1/score").asInt()).isEqualTo(5);
         assertThat(rows.at("/4/result/score/0/evidence").asText()).isEqualTo("甲".repeat(80));
         assertThat(rows.at("/4/result/score/1/evidence").asText()).isEmpty();
+        assertThat(rows.at("/4/result/score/1/score").asInt()).isEqualTo(4);
         assertThat(calls).hasValue(9);
         assertThat(used()).isEqualTo(9 * 360);
         assertThat(output.getAll()).contains("SCORE_REPAIRED", "EVIDENCE_NORMALIZED", "EVIDENCE_TRUNCATED",
@@ -347,12 +348,29 @@ class ProviderFlowTest {
     }
 
     @Test
+    void explicitConceptErrorSurvivesRepairAndCorrection() throws Exception {
+        respond(200, "", """
+                {"kind":"BASIC","criteria":[{"code":"safety","missing":true,"conceptError":true}]}
+                """, """
+                {"criteria":[{"code":"safety","score":1,"missing":true,"evidence":"线程安全"}]}
+                """, """
+                {"criteria":[{"code":"safety","score":5,"missing":false,"conceptError":false,
+                              "evidence":"非线程安全，改用 ConcurrentHashMap","evidenceAt":1}]}
+                """);
+        assertThat(submit("wrong", "线程安全")).contains("event: followup").doesNotContain("提示：");
+        assertThat(payload.get().at("/messages/0/content").asText()).contains("conceptError", "补评");
+        assertThat(submit("fixed", "非线程安全，改用 ConcurrentHashMap")).contains("event: score",
+                "\"initialScore\":1", "\"conceptError\":true", "\"score\":4", "\"totalScore\":4.0");
+        assertThat(calls).hasValue(3);
+    }
+
+    @Test
     void deepGradeKeepsScoreEvenWhenQuoteCannotBeVerified() throws Exception {
         respond(200, "", """
                 {"kind":"MECHANISM","criteria":[{"code":"safety","score":5,"missing":false,
                  "evidence":"线程不安全，改用 ConcurrentHashMap","evidenceAt":0}]}
                 """, """
-                {"deepGrade":{"score":4,"evidence":"改写过的追答"}}
+                {"deepGrade":{"score":5,"evidence":"改写过的追答"}}
                 """);
         assertThat(submit("first", "线程不安全，改用 ConcurrentHashMap")).contains("event: followup");
         assertThat(submit("second", "并发写入存在竞争")).contains("event: score", "\"totalScore\":4.0",
@@ -470,7 +488,7 @@ class ProviderFlowTest {
         assertThat(request.at("/stream_options/include_usage").asBoolean()).isTrue();
         assertThat(request.at("/messages/0/content").asText()).contains("只问该缺口", "evidenceAt", "深挖", "方向提示");
         String second = submit("second", "用 ConcurrentHashMap");
-        assertThat(second).contains("event: score", "\"totalScore\":5.0", "\"supplementedAt\":1",
+        assertThat(second).contains("event: score", "\"totalScore\":4.0", "\"supplementedAt\":1",
                 "\"turn\":0", "\"turn\":1", "线程不安全", "用 ConcurrentHashMap");
         assertThat(first + second + output.getAll()).doesNotContain(marker);
         assertThat(used()).isEqualTo(720);

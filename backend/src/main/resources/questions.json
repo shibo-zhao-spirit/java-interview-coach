@@ -2,402 +2,1611 @@
   "version": 1,
   "questions": [
     {
-      "code": "JAVA-HASHMAP-001",
+      "code": "JAVA-001",
       "category": "Java基础与集合",
       "title": "HashMap 底层原理",
-      "prompt": "说说 HashMap 的底层结构，put 和 get 的流程，以及扩容和树化的条件。",
-      "referenceAnswer": "HashMap 底层是数组加链表，JDK8 起链表过长会转红黑树。put 时先对 key 的 hashCode 做扰动得到 hash，再用 (n-1)&hash 定位桶；桶空直接放，桶内有节点则先比 hash 和 equals，相等覆盖 value，不等挂到链表尾或插入红黑树。元素数超过容量乘负载因子（默认 0.75）时扩容为原来的 2 倍并重新分布。单个桶链表长度达到 8 且数组容量至少 64 时树化，容量不足 64 时优先扩容；红黑树节点数降到 6 以下退化回链表。get 同样先定位桶，再在链表或树里按 hash 和 equals 查找。HashMap 线程不安全，并发写可能丢数据或死循环（JDK7 头插法），并发场景用 ConcurrentHashMap。",
-      "oralSummary": "我一般这样理解：HashMap 底层是数组加链表，链表太长会变红黑树。put 的时候先算 hash 定位到桶，桶里有东西就用 equals 判断是不是同一个 key，是就覆盖，不是就挂链表或者进红黑树。元素超过容量乘以 0.75 就扩容一倍。链表到 8 个、数组至少 64 时树化。它线程不安全，并发要用 ConcurrentHashMap。",
+      "prompt": "说说HashMap 底层原理。",
+      "referenceAnswer": "核心结论：HashMap 是「数组 + 链表 / 红黑树」的哈希表，用 key 的 hash 定位桶下标，冲突时在桶内继续查找。\n\n结构：底层是一个 Node 数组，每个桶存一条链表。JDK 8 起，单个桶的链表长度达到 8 且数组长度达到 64 时转成红黑树（查找从 O(n) 降到 O(log n)）；元素减少到 6 以下时退化回链表。\n\nput 流程：先对 key 计算 hash（把 hashCode 的高 16 位与低 16 位异或，叫扰动函数，减少低位碰撞）→ 用 (容量-1) & hash 定位桶（容量恒为 2 的幂，所以可以用位运算代替取模）→ 桶为空直接放入；桶非空则逐个比较（先比 hash 再用 equals 比 key），key 相同就覆盖 value，不同则尾插到链表/树末尾。\n\n扩容：元素个数超过 容量 × 负载因子（默认 16 × 0.75 = 12）时触发 resize，容量翻倍。JDK 8 扩容时元素要么留在原下标，要么移到「原下标 + 旧容量」，不需要重新计算 hash。负载因子 0.75 是时间和空间的折中：太小浪费空间且扩容频繁，太大冲突变多、查找变慢。\n\n线程不安全：并发 put 可能互相覆盖导致丢数据；JDK 7 用头插法，扩容时还可能形成链表环导致死循环。并发场景改用 ConcurrentHashMap。",
+      "oralSummary": "我理解 HashMap 本质就是数组加链表，冲突多了转红黑树。第一，put 的时候先算 hash，把高低位异或一下减少碰撞，再用容量减一和 hash 做位运算定位到桶；第二，桶里有东西就先比 hash 再用 equals 比 key，一样就覆盖，不一样就尾插到链表后面；第三，链表到 8 个、数组到 64 就转红黑树，查找从线性变对数。扩容是元素超过容量乘 0.75 就翻倍，0.75 是时间和空间的折中。它线程不安全，并发 put 会丢数据，多线程我会直接用 ConcurrentHashMap。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "structure",
-          "description": "说明数组+链表+红黑树结构",
+          "code": "point_1",
+          "description": "数据结构：数组 + 链表，JDK 8 起链表过长转红黑树（阈值与退化条件）",
           "weight": 2,
-          "ambiguityHint": "只说数组或只说链表，没提到树化",
-          "followupPrompt": "HashMap 的桶内可能用到哪些数据结构？"
+          "ambiguityHint": "未说清：数据结构",
+          "followupPrompt": "当两个不同的键定位到同一个桶时，HashMap 怎么存放它们？"
         },
         {
-          "code": "put_flow",
-          "description": "说明 hash 扰动、桶定位、equals 比较与覆盖/挂链",
+          "code": "point_2",
+          "description": "put 流程：算 hash → 定位桶 → 冲突时尾插 → 超过负载因子扩容",
           "weight": 3,
-          "ambiguityHint": "只说按 hash 放，没说 equals 比较",
-          "followupPrompt": "put 时如何定位桶，并判断该更新哪个键值对？"
+          "ambiguityHint": "未说清：put 流程",
+          "followupPrompt": "能具体说说put 流程吗？"
         },
         {
-          "code": "resize",
-          "description": "说明负载因子 0.75 与扩容为 2 倍",
+          "code": "point_3",
+          "description": "扩容机制：容量翻倍、rehash 如何分布，负载因子为什么是 0.75",
           "weight": 2,
-          "ambiguityHint": "只说会扩容，没说触发条件",
-          "followupPrompt": "什么情况下会触发扩容，容量会怎样变化？"
+          "ambiguityHint": "未说清：扩容机制",
+          "followupPrompt": "能具体说说扩容机制吗？"
         },
         {
-          "code": "treeify",
-          "description": "说明链表长度 8 且容量>=64 树化、降到 6 退化",
-          "weight": 2,
-          "ambiguityHint": "只说链表长了变树，没给条件",
-          "followupPrompt": "桶内结构相互转换时有哪些阈值和前提？"
-        },
-        {
-          "code": "thread_safety",
-          "description": "说明线程不安全及并发替代方案",
+          "code": "point_4",
+          "description": "为什么线程不安全：并发 put 可能丢数据，替代方案 ConcurrentHashMap",
           "weight": 1,
-          "ambiguityHint": "没提线程安全问题",
-          "followupPrompt": "多线程同时写入时，该如何选择 Map 实现？"
+          "ambiguityHint": "未说清：为什么线程不安全",
+          "followupPrompt": "能具体说说为什么线程不安全吗？"
         }
       ]
     },
     {
-      "code": "JAVA-EQUALS-001",
+      "code": "JAVA-002",
       "category": "Java基础与集合",
-      "title": "equals 与 hashCode 的关系",
-      "prompt": "equals 和 hashCode 有什么约定？重写 equals 时为什么必须重写 hashCode？结合 HashMap 说明。",
-      "referenceAnswer": "约定是：两个对象 equals 相等，则 hashCode 必须相等；hashCode 相等不要求 equals 相等（允许哈希冲突）。反过来 equals 不相等，hashCode 可以相等。HashMap 先用 hashCode 定位桶，再用 equals 在桶内确认 key。如果只重写 equals 不重写 hashCode，两个逻辑相等的对象 hashCode 不同，会落到不同桶，Map 里会出现重复 key，用等值对象也查不到。所以重写 equals 必须同步重写 hashCode，且参与计算的字段应保持一致；作为 key 的对象字段不要在放入后修改，否则 hash 变化导致查不到。",
-      "oralSummary": "我记的约定是 equals 相等，hashCode 必须相等；反过来不成立。HashMap 是先用 hashCode 找桶，再用 equals 确认。只改 equals 不改 hashCode，两个相等的对象会进不同的桶，Map 里就重复了，也查不到。所以两个必须一起重写，key 的字段放进去之后也别改。",
+      "title": "HashMap 与 Hashtable 的区别",
+      "prompt": "说说HashMap 与 Hashtable 的区别。",
+      "referenceAnswer": "核心结论：两者都是 Map 实现，区别主要在线程安全、null 支持和设计年代。\n\n线程安全：Hashtable 的方法几乎都加了 synchronized，是线程安全的，但锁的是整张表，并发性能很差；HashMap 不保证线程安全，并发场景用 ConcurrentHashMap。\n\nnull：HashMap 允许 1 个 null 键和任意个 null 值；Hashtable 的键和值都不允许 null，放进去直接抛 NullPointerException。\n\n结构与扩容：Hashtable 初始容量 11，扩容为 2n+1，也没有红黑树优化；HashMap 初始容量 16，扩容翻倍且容量恒为 2 的幂，可以用位运算快速定位桶。继承上，Hashtable 继承自 JDK 1.0 的老类 Dictionary，HashMap 继承 AbstractMap。\n\n现状：Hashtable 是遗留类，新代码基本不用——单线程用 HashMap，并发用 ConcurrentHashMap，它只剩「面试会问」这一个用途。",
+      "oralSummary": "这两个我一般这样区分：Hashtable 是老类，方法基本都加了 synchronized，整张表一把锁，线程安全但并发很差；HashMap 不保证线程安全，但快得多。第二，null 的支持不一样，HashMap 允许一个 null 键和多个 null 值，Hashtable 键和值都不允许，放进去直接抛空指针。第三，Hashtable 初始容量 11、扩容是两倍加一，也没有红黑树；HashMap 初始 16、容量恒为 2 的幂，能用位运算定位桶。所以现在新代码我不会用 Hashtable，单线程用 HashMap，并发用 ConcurrentHashMap。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "contract",
-          "description": "说明 equals 相等则 hashCode 必须相等、反之不成立",
-          "weight": 3,
-          "ambiguityHint": "只说两者有关联，没说清约束方向",
-          "followupPrompt": "两个方法的返回值之间，哪个方向的推论成立？"
+          "code": "point_1",
+          "description": "线程安全：Hashtable 方法加 synchronized，HashMap 不保证",
+          "weight": 2,
+          "ambiguityHint": "未说清：线程安全",
+          "followupPrompt": "两个线程同时往同一张表写入时，HashMap 和 Hashtable 各自需要考虑什么？"
         },
         {
-          "code": "hashmap_reason",
-          "description": "结合 HashMap 先 hash 定位再 equals 说明原因",
+          "code": "point_2",
+          "description": "null 值：HashMap 允许一个 null 键和多个 null 值，Hashtable 都不允许",
           "weight": 3,
-          "ambiguityHint": "没联系到 HashMap 查找流程",
-          "followupPrompt": "结合 HashMap 查找键的步骤，能解释一下为什么要一起重写吗？"
+          "ambiguityHint": "未说清：null 值",
+          "followupPrompt": "能具体说说null 值吗？"
         },
         {
-          "code": "mutable_key",
-          "description": "提到 key 字段修改会导致查不到",
+          "code": "point_3",
+          "description": "扩容方式与初始容量的差异",
+          "weight": 2,
+          "ambiguityHint": "未说清：扩容方式与初始容量的差异",
+          "followupPrompt": "能具体说说扩容方式与初始容量的差异吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "现在实际开发里为什么基本不用 Hashtable",
           "weight": 1,
-          "ambiguityHint": "没提可变 key 的风险",
-          "followupPrompt": "键入表以后再改参与计算的字段，会影响什么？"
+          "ambiguityHint": "未说清：现在实际开发里为什么基本不用 Hashtable",
+          "followupPrompt": "能具体说说现在实际开发里为什么基本不用 Hashtable吗？"
         }
       ]
     },
     {
-      "code": "JVM-MEMORY-001",
+      "code": "JAVA-003",
+      "category": "Java基础与集合",
+      "title": "ArrayList 与 LinkedList 的区别",
+      "prompt": "说说ArrayList 与 LinkedList 的区别。",
+      "referenceAnswer": "核心结论：ArrayList 是动态数组，查改快、中间增删慢；LinkedList 是双向链表，定位之后增删快、按下标查慢。实际开发中绝大多数场景选 ArrayList。\n\n结构：ArrayList 底层是 Object 数组，有容量概念；LinkedList 是双向链表节点，每个节点多存前驱和后继指针。\n\n复杂度：按下标 get，ArrayList 是 O(1)，LinkedList 要从头或尾折半遍历、是 O(n)；在中间插入/删除，ArrayList 要搬移后面所有元素、是 O(n)，LinkedList 定位到位置后只改指针、是 O(1)——但注意「定位」本身还是 O(n)，所以实际并不占便宜。\n\n扩容：ArrayList 元素满时扩容为原来的 1.5 倍并拷贝整个数组；LinkedList 没有扩容问题，但每个元素多一份指针开销，内存占用更大，遍历时对 CPU 缓存也不友好——这正是实际中 ArrayList 几乎总是更快的原因。\n\n选型：LinkedList 少数合适的场景是当队列/双端队列用（它实现了 Deque 接口）；业务代码里需要 List 时默认 ArrayList。",
+      "oralSummary": "我的结论是日常绝大多数场景选 ArrayList。原因是它底层是动态数组，按下标查是 O(1)，而且内存连续、对缓存友好；LinkedList 是双向链表，按下标查要从头遍历，是 O(n)。大家常说链表中间插入删除快，但那是定位之后改指针快，定位本身还是 O(n)，实际并不占便宜。ArrayList 的代价是扩容时要按 1.5 倍拷贝整个数组，中间增删要搬移元素。LinkedList 我只在当双端队列用的时候才考虑，业务代码里需要 List 我默认就用 ArrayList。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "底层结构：动态数组 vs 双向链表",
+          "weight": 2,
+          "ambiguityHint": "未说清：底层结构",
+          "followupPrompt": "如果频繁按下标读取第一个和最后一个元素，这两种 List 分别怎么找到它们？"
+        },
+        {
+          "code": "point_2",
+          "description": "随机访问、插入删除的时间复杂度对比",
+          "weight": 3,
+          "ambiguityHint": "未说清：随机访问、插入删除的时间复杂度对比",
+          "followupPrompt": "能具体说说随机访问、插入删除的时间复杂度对比吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "ArrayList 扩容：1.5 倍、元素拷贝的代价",
+          "weight": 2,
+          "ambiguityHint": "未说清：ArrayList 扩容",
+          "followupPrompt": "能具体说说ArrayList 扩容吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "实际选型：绝大多数场景 ArrayList 更合适的原因",
+          "weight": 1,
+          "ambiguityHint": "未说清：实际选型",
+          "followupPrompt": "能具体说说实际选型吗？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-004",
+      "category": "Java基础与集合",
+      "title": "String、StringBuilder、StringBuffer",
+      "prompt": "说说String、StringBuilder、StringBuffer。",
+      "referenceAnswer": "核心结论：String 不可变，适合做常量和 HashMap 的键；频繁拼接用 StringBuilder（单线程）或 StringBuffer（多线程，但现在很少用）。\n\nString 为什么不可变：底层字符数组被 private final 修饰，类本身也是 final 不能被继承篡改。不可变的好处：字面量可以放进字符串常量池复用、省内存；hashCode 可以缓存，所以特别适合做 HashMap 的 key；天然线程安全。\n\n拼接：String 每次用 + 拼接都会产生新对象。JDK 9 之后编译器会用 invokedynamic 优化单条语句的拼接，但循环里拼接仍然会反复创建 StringBuilder 并产生大量中间对象，所以循环拼接要显式用 StringBuilder 在循环外 append。\n\nStringBuilder 与 StringBuffer：API 完全相同，区别是 StringBuffer 的方法带 synchronized、线程安全但慢；StringBuilder 非线程安全、性能好，是日常默认选择。StringBuffer 基本只在老代码里见到。",
+      "oralSummary": "我一般这样答：String 不可变，底层数组是 private final，类本身也是 final。不可变的好处是字面量能进常量池复用、hashCode 能缓存，所以它特别适合做 HashMap 的 key，而且天然线程安全。拼接的时候要注意，String 用加号拼每次都产生新对象，循环里拼我会显式用 StringBuilder 在循环外 append。StringBuilder 和 StringBuffer 的 API 一样，区别就是 StringBuffer 方法带 synchronized、线程安全但慢，日常单线程拼接我用 StringBuilder 就够了。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "String 不可变的原因与好处（字符串常量池、hash 缓存）",
+          "weight": 3,
+          "ambiguityHint": "未说清：String 不可变的原因与好处（字符串常量池、hash 缓存）",
+          "followupPrompt": "一个 String 被多个变量引用时，其中一个变量做拼接会怎样影响其他变量？"
+        },
+        {
+          "code": "point_2",
+          "description": "StringBuilder 与 StringBuffer 的区别：线程安全与性能",
+          "weight": 2,
+          "ambiguityHint": "未说清：StringBuilder 与 StringBuffer 的区别：线程安全与性能",
+          "followupPrompt": "能具体说说StringBuilder 与 StringBuffer 的区别：线程安全与性能吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "字符串拼接时编译器做了什么优化，循环里拼接为什么要用 Builder",
+          "weight": 2,
+          "ambiguityHint": "未说清：字符串拼接时编译器做了什么优化，循环里拼接为什么要用 Builder",
+          "followupPrompt": "能具体说说字符串拼接时编译器做了什么优化，循环里拼接为什么要用 Builder吗？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-005",
+      "category": "Java基础与集合",
+      "title": "== 与 equals、hashCode 的关系",
+      "prompt": "说说== 与 equals、hashCode 的关系。",
+      "referenceAnswer": "核心结论：== 比的是值（基本类型）或地址（引用类型）；equals 默认也比地址，逻辑相等需要重写。而重写 equals 必须同时重写 hashCode，否则放进 HashMap/HashSet 会出 bug。\n\n约定：两个对象 equals 相等，hashCode 必须相等；反过来 hashCode 相等，equals 不一定相等（可能只是哈希碰撞）。\n\n为什么必须一起重写：HashMap 先用 hashCode 定位桶，再用 equals 在桶内比对。如果只重写 equals 不重写 hashCode，两个逻辑相等的对象 hashCode 不同、落进不同的桶，结果是重复存入、或者用相等的 key 查不到值。\n\n典型事故：自定义类做 HashSet 的元素去重失效；做 HashMap 的 key 取不到 value。\n\n实践：用 Objects.equals / Objects.hash 或 IDE 自动生成；参与 hashCode 计算的字段要与 equals 用到的字段一致，并且这些字段最好不可变（对象放进集合后再改字段，同样会查不到）。",
+      "oralSummary": "我的理解是，双等号对基本类型比值、对引用类型比地址；equals 默认也是比地址，要逻辑相等就得重写。关键约定是，equals 相等，hashCode 必须相等。为什么必须一起重写？因为 HashMap 先用 hashCode 定位桶，再用 equals 在桶里比对。如果我只重写 equals 不重写 hashCode，两个逻辑相等的对象会落到不同的桶里，结果就是重复存入，或者用相等的 key 查不到值。所以我写的时候会用 Objects.equals 和 Objects.hash 一起生成，参与计算的字段保持一致、最好不可变。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "==：基本类型比值，引用类型比地址",
+          "weight": 3,
+          "ambiguityHint": "未说清：==",
+          "followupPrompt": "两个内容相同但分别 new 出来的对象，用 == 和 equals 比较时各自在比较什么？"
+        },
+        {
+          "code": "point_2",
+          "description": "重写 equals 为什么必须同时重写 hashCode",
+          "weight": 2,
+          "ambiguityHint": "未说清：重写 equals 为什么必须同时重写 hashCode",
+          "followupPrompt": "能具体说说重写 equals 为什么必须同时重写 hashCode吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "放到 HashMap/HashSet 里不重写 hashCode 会发生什么",
+          "weight": 2,
+          "ambiguityHint": "未说清：放到 HashMap/HashSet 里不重写 hashCode 会发生什么",
+          "followupPrompt": "能具体说说放到 HashMap/HashSet 里不重写 hashCode 会发生什么吗？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-006",
+      "category": "Java基础与集合",
+      "title": "异常体系与处理",
+      "prompt": "说说异常体系与处理。",
+      "referenceAnswer": "核心结论：Throwable 之下分 Error 和 Exception；Exception 又分受检异常（编译器强制处理）和非受检的 RuntimeException 及其子类。\n\nError：如 OutOfMemoryError、StackOverflowError，是系统级问题，出现时应用基本无法恢复，程序不应该去捕获处理。\n\n受检异常：IOException、SQLException 等，方法必须 catch 或在签名上 throws 声明，适合「调用方能预料、且有办法恢复」的场景，比如文件不存在时给用户提示。\n\n非受检异常：NullPointerException、IllegalArgumentException 等，多半是代码 bug，应该靠改代码消除，而不是 catch 住假装没事。\n\ntry-catch-finally：finally 在 try/catch 执行完、return 之前执行，常用于释放资源（现在更推荐 try-with-resources 自动关闭）。注意 finally 里写 return 会覆盖 try 里的返回值，千万别这么写。\n\n项目实践：业务代码不要到处 try-catch 把异常吞掉，统一往上抛，交给全局异常处理器（如 Spring 的 @RestControllerAdvice）转成标准错误响应；记日志要打完整堆栈，不要只打 e.getMessage()，否则线上没法定位。",
+      "oralSummary": "异常体系我这样记：Throwable 下面分 Error 和 Exception，Exception 又分受检和非受检。Error 像内存溢出，是系统级问题，程序不应该去捕获；受检异常像 IOException，编译器强制我处理，适合文件不存在这种能预料、能恢复的场景；非受检异常多半是代码 bug，应该改代码消除，而不是 catch 住假装没事。finally 在 return 之前执行，但千万别在 finally 里写 return，会覆盖返回值。项目里我不会到处吞异常，而是统一往上抛，交给全局异常处理器转成标准响应，日志打完整堆栈方便定位。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "Error 与 Exception、受检与非受检异常的区别",
+          "weight": 3,
+          "ambiguityHint": "未说清：Error 与 Exception、受检与非受检异常的区别",
+          "followupPrompt": "如果程序在读取文件时出错，哪些异常需要在编译时明确处理？"
+        },
+        {
+          "code": "point_2",
+          "description": "try-catch-finally 的执行顺序，finally 里 return 会怎样",
+          "weight": 2,
+          "ambiguityHint": "未说清：try-catch-finally 的执行顺序，finally 里 return 会怎样",
+          "followupPrompt": "能具体说说try-catch-finally 的执行顺序，finally 里 return 会怎样吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "项目里异常该往上抛还是就地处理，全局异常处理器怎么做",
+          "weight": 2,
+          "ambiguityHint": "未说清：项目里异常该往上抛还是就地处理，全局异常处理器怎么做",
+          "followupPrompt": "能具体说说项目里异常该往上抛还是就地处理，全局异常处理器怎么做吗？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-007",
+      "category": "Java基础与集合",
+      "title": "Java IO 流体系",
+      "prompt": "说说Java IO 流体系。",
+      "referenceAnswer": "核心结论：Java IO 按两个维度分类——按方向分输入流和输出流；按处理单位分字节流（InputStream / OutputStream）和字符流（Reader / Writer）。再叠一层分法：直接和数据源打交道的节点流，和套在外面增强功能的处理流。\n\n字节流 vs 字符流：字节流一次处理 8 位字节，适合所有文件（图片、视频、文本都行）；字符流一次处理一个字符（按编码解码后的），只适合文本，好处是自动处理字符编码，不会读出乱码。\n\nFileReader 与 InputStream 的区别（面经原题）：FileReader 是字符流，读出来的是 char，用的是平台默认编码（或指定编码）；InputStream 是字节流，读出来的是 byte，读文本要自己解码。实际上 FileReader 内部就是 FileInputStream 加一层字符解码。\n\n处理流的代表：BufferedInputStream / BufferedReader 在外面套一层缓冲（默认 8KB），把多次小读取攒成一次大读取，大幅减少磁盘 IO 次数——读写文件几乎必加。InputStreamReader 是字节流转字符流的桥，可以指定编码（如 UTF-8），解决乱码问题就靠它。\n\n设计模式彩蛋：这套体系是装饰器模式的经典例子——处理流都继承同一个抽象类、构造时传入另一个流，一层层套娃加功能。面试聊到 IO 时顺带提一句很加分。\n\n实践提醒：流用完必须关闭，用 try-with-resources 自动关；读文件别一个字节一个字节读。",
+      "oralSummary": "Java IO 我按两个维度记：按方向分输入流和输出流，按处理单位分字节流和字符流。字节流一次处理 8 位字节，图片、视频、文本都行；字符流按编码解码后处理字符，只适合文本，好处是不容易读出乱码。FileReader 是字符流，读出来是 char；InputStream 是字节流，读出来是 byte，读文本要自己解码，其实 FileReader 内部就是文件字节流加一层解码。实际读写我会套缓冲流，把多次小读取攒成一次大读取，默认 8KB 缓冲。流用完用 try-with-resources 自动关。这套体系还是装饰器模式的经典例子。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "字节流 InputStream/OutputStream 与字符流 Reader/Writer 的区别与继承体系；FileReader 与 InputStream 的区别（字符 vs 字节、编码处理）；缓冲流的作用；什么时候用字节流、什么时候用字符流。",
+          "weight": 3,
+          "ambiguityHint": "未说明Java IO 流体系中的关键技术要点",
+          "followupPrompt": "复制一张图片和读取一份中文文本时，挑选 IO 流要考虑哪些差异？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-008",
+      "category": "Java基础与集合",
+      "title": "面向对象基础对比：重载/重写、抽象类/接口、Object",
+      "prompt": "说说面向对象基础对比：重载/重写、抽象类/接口、Object。",
+      "referenceAnswer": "核心结论：这道题是三个小对比的打包——重载与重写、抽象类与接口、Object 类的常用方法，每个都要能一句话说清区别再展开。\n\n重载 vs 重写：重载发生在同一个类里（或继承关系中），方法名相同、参数列表不同（个数、类型、顺序），与返回值无关，是编译期决定调哪个（静态分派）；重写发生在父子类之间，方法名和参数必须相同，返回值类型兼容，访问权限不能比父类更严，是运行期按对象实际类型决定（动态分派），这正是多态的实现基础。@Override 注解就是标重写的。\n\n抽象类 vs 接口：抽象类是对一类事物的抽象（is-a），可以有成员变量、构造方法、普通方法和抽象方法，单继承；接口是对行为的抽象（has-a / can-do），JDK 8 前只能有常量和抽象方法，8 之后可以有 default 和 static 方法，9 之后可以有私有方法，类可以实现多个接口。选择口诀：有状态、需要复用代码用抽象类；只定义行为规范、需要多实现用接口。实际框架里两者常配合：接口定规范，抽象类提供默认实现骨架。\n\nObject 类常用方法：equals（比较逻辑相等，默认比地址）和 hashCode（一起重写，见 equals 那道题）；toString（默认打印类名加哈希，调试时重写很有用）；getClass（运行时获取 Class 对象，反射的入口）；wait / notify / notifyAll（线程间通信，必须在 synchronized 里用）；clone（浅拷贝，了解即可）；finalize 已废弃，了解即可。",
+      "oralSummary": "这道题是三个对比打包。重载在同一个类里，方法名相同、参数列表不同，编译期决定调哪个；重写在父子类之间，方法名参数必须相同，运行期按对象实际类型决定，这就是多态的基础。抽象类是对一类事物的抽象，可以有成员变量、构造方法和普通方法，单继承；接口是对行为的抽象，JDK 8 后可以有 default 方法，类可以实现多个接口。有状态要复用代码用抽象类，只定义行为规范用接口。Object 常用方法有 equals、hashCode、toString、getClass，wait 和 notify 必须在 synchronized 里用。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "重载与重写的区别；抽象类与接口的区别（继承、成员、Java 8 默认方法）；Java 单继承多实现；Object 类常用方法（equals/hashCode/toString/clone/finalize）及作用；多态的实现方式与面向对象三大特征。",
+          "weight": 3,
+          "ambiguityHint": "未说明面向对象基础对比：重载/重写、抽象类/接口、Object中的关键技术要点",
+          "followupPrompt": "给同一个方法换一组参数，和让子类提供自己的实现，分别会在什么时候决定调用哪个方法？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-009",
+      "category": "Java基础与集合",
+      "title": "Java 泛型通配符与继承关系",
+      "prompt": "说说Java 泛型通配符与继承关系。",
+      "referenceAnswer": "核心结论：Java 泛型是不可变的，B extends A 也不意味着 List<B> 是 List<A> 的子类；想表达继承关系靠通配符。\n\n要点展开：? extends A 表示未知类型是 A 或其子类，适合生产者（往外读），编译器只允许读出 A、不允许写入具体元素（null 除外），这就是 PECS 里的 Producer-Extends。? super A 表示未知类型是 A 或其父类，适合消费者（往里写），可以写入 A 及其子类，读出来只能当 Object，即 Consumer-Super。原题那种多层继承写泛型，本质就是考你能不能用 extends/super 把类之间的上下界关系标对，而不是死记语法。补一句：泛型只存在于编译期，运行时类型擦除，这也是为什么不能 new T()、不能用泛型数组。",
+      "oralSummary": "泛型这块我先下结论：Java 泛型是不可变的，B 继承 A，也不意味着 List 的 B 是 List 的 A 的子类，想表达继承关系靠通配符。extends 表示未知类型是 A 或其子类，适合生产者往外读，只能读出 A、不能写入具体元素；super 表示 A 或其父类，适合消费者往里写，可以写 A 及其子类，读出来只能当 Object。这就是 PECS 原则，生产者用 extends、消费者用 super。多层继承写泛型，本质是把上下界标对。补一句，泛型只在编译期存在，运行时类型擦除，所以不能 new T、不能用泛型数组。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "泛型不变性（List<B> 不是 List<A>）；? extends 的上界与只读；? super 的下界与只写；PECS 原则。",
+          "weight": 3,
+          "ambiguityHint": "未说明Java 泛型通配符与继承关系中的关键技术要点",
+          "followupPrompt": "如果要把一个 List 里的元素复制到另一个 List，哪边负责提供数据，哪边接收数据？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-010",
+      "category": "Java基础与集合",
+      "title": "JSP 与 Servlet 基础（笔试题）",
+      "prompt": "说说JSP 与 Servlet 基础（笔试题）。",
+      "referenceAnswer": "核心结论：JSP 本质就是 Servlet。第一次访问时容器把 .jsp 翻译成 .java、编译成 Servlet 类，之后走的还是 Servlet 的生命周期。\n\n要点展开：区别只在分工：JSP 擅长写页面（HTML 里嵌 Java），Servlet 擅长写逻辑，所以老项目是 JSP 做视图 + Servlet 做控制。常用内置对象：request、response、session、application、out（以及 pageContext）。JSP 用得少的原因：前后端分离后视图交给前端框架，后端只返回 JSON，Spring Boot 内嵌容器也不推荐 JSP。笔试还会考就说明传统企业/外包项目仍在用，了解原理层就够，不用深挖标签库。",
+      "oralSummary": "JSP 本质就是 Servlet。第一次访问时容器把 jsp 翻译成 Java 文件、编译成 Servlet 类，之后走的还是 Servlet 生命周期。区别只在分工：JSP 擅长写页面，HTML 里嵌 Java；Servlet 擅长写逻辑，所以老项目是 JSP 做视图、Servlet 做控制。常用内置对象有 request、response、session、application、out。现在 JSP 用得少，是因为前后端分离后视图交给前端框架，后端只返回 JSON，Spring Boot 内嵌容器也不推荐 JSP。笔试还会考，说明传统企业和外包项目仍在用，我了解原理层就够，不深挖标签库。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "JSP 本质是什么、第一次访问发生了什么；JSP 与 Servlet 的关系和区别；九大内置对象里常用的几个；为什么现在项目里 JSP 用得少了。",
+          "weight": 3,
+          "ambiguityHint": "未说明JSP 与 Servlet 基础（笔试题）中的关键技术要点",
+          "followupPrompt": "浏览器第一次访问 JSP 时，容器会先对这个文件做哪些处理？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-011",
+      "category": "Java基础与集合",
+      "title": "Java 只有值传递",
+      "prompt": "说说Java 只有值传递。",
+      "referenceAnswer": "核心结论：Java 只有值传递。基本类型传值本身的副本；引用类型传的是引用地址的副本——两个引用指向同一个对象，所以方法内改对象属性外部能看到，但把参数指向新对象，外部引用纹丝不动。\n\n要点展开：经典验证是写 swap(a,b) 交换两个对象，出了方法毫无变化，因为交换的只是副本地址。很多人误以为引用类型是引用传递，就是被能改属性这一点迷惑。答题时先下结论，再用改属性 vs 重新赋值这组对比讲清，最后补一句：String、Integer 这类不可变/包装类传进去改不了原值，也是同一个道理。",
+      "oralSummary": "我的结论是 Java 只有值传递，没有引用传递。基本类型传的是值本身的副本；引用类型传的是引用地址的副本，两个引用指向同一个对象，所以方法内改对象属性，外部能看到；但把参数指向新对象，外部引用纹丝不动。经典验证是写 swap 交换两个对象，出了方法毫无变化，因为交换的只是副本地址。很多人误以为引用类型是引用传递，就是被能改属性这一点迷惑。String、Integer 这类不可变或包装类传进去改不了原值，也是同一个道理。答题先下结论，再用改属性和重新赋值这组对比讲清。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "Java 没有引用传递；基本类型传的是值的副本；引用类型传的是引用地址的副本，所以能改对象属性、但给参数重新赋值不影响外部；用 swap 写不出来这个经典例子证明。",
+          "weight": 3,
+          "ambiguityHint": "未说明Java 只有值传递中的关键技术要点",
+          "followupPrompt": "在 swap 方法中交换两个形参后，调用者手里的两个变量会怎样？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-012",
+      "category": "Java基础与集合",
+      "title": "反射的原理与应用",
+      "prompt": "说说反射的原理与应用。",
+      "referenceAnswer": "核心结论：反射让程序在运行时才认识一个类：拿到它的构造器、字段、方法，并动态创建对象、调用方法，编译期不需要知道具体类。\n\n要点展开：获取 Class 三种方式：类.class、对象.getClass()、Class.forName(全类名)。拿到 Class 后能 newInstance 创建对象、getMethod 调用方法、getField 访问字段（setAccessible 可突破 private）。缺点要主动说：性能比直接调用低、破坏封装、代码可读性差。面试真正的落点是应用：Spring 扫描注解后靠反射创建 Bean，MyBatis 靠动态代理+反射生成 Mapper 实现，AOP 代理、JUnit 找 @Test 方法都是反射。所以中小厂问反射，本质是问你懂不懂框架底层。",
+      "oralSummary": "反射让程序在运行时才认识一个类：拿到构造器、字段、方法，动态创建对象、调用方法，编译期不需要知道具体类。获取 Class 三种方式：类点 class、对象 getClass、Class.forName 全类名。拿到后能创建对象、调用方法、访问字段，setAccessible 还能突破 private。缺点我主动说：性能比直接调用低、破坏封装、可读性差。真正的落点是应用：Spring 扫描注解后靠反射创建 Bean，MyBatis 靠动态代理加反射生成 Mapper 实现，AOP 代理、JUnit 找测试方法都是反射。问反射本质是问懂不懂框架底层。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "反射是在运行时获取类信息、动态创建对象和调用方法；获取 Class 的三种方式；Constructor/Field/Method 能做什么；缺点是性能、安全和破坏封装；Spring IoC、AOP 动态代理、MyBatis Mapper 代理、JUnit 都用它。",
+          "weight": 3,
+          "ambiguityHint": "未说明反射的原理与应用中的关键技术要点",
+          "followupPrompt": "只知道运行时传入的类名，怎样找到它有哪些方法以及参数类型？"
+        }
+      ]
+    },
+    {
+      "code": "JAVA-013",
+      "category": "Java基础与集合",
+      "title": "Lambda 与 Stream 基础",
+      "prompt": "说说Lambda 与 Stream 基础。",
+      "referenceAnswer": "核心结论：Lambda 是给函数式接口写实现的最简语法，(参数) -> { 方法体 }，前提是接口只有一个抽象方法，比如 Runnable、Comparator。\n\n要点展开：Stream 是配合 Lambda 处理集合的流水线：stream() 创建，filter 过滤、map 转换、sorted 排序是中间操作（懒执行），collect、count、forEach 是终端操作，终端操作触发后流就关闭、不能复用。常用链要能手写：list.stream().filter(...).map(...).collect(Collectors.toList())。和匿名内部类的区别是高频追问：Lambda 的 this 指外部对象、匿名类指自身；Lambda 靠 invokedynamic 实现，不生成额外的 class 文件。答题落点：Lambda 不是语法炫技，是为了把行为当参数传递，Stream 让集合处理从写循环变成声明式。",
+      "oralSummary": "Lambda 是给函数式接口写实现的最简语法，前提是接口只有一个抽象方法，比如 Runnable、Comparator。Stream 是配合 Lambda 处理集合的流水线：创建，filter 过滤、map 转换、sorted 排序是中间操作、懒执行，collect、count、forEach 是终端操作，终端操作触发后流就关闭、不能复用。常用链要能手写：过滤、转换、收集成列表。和匿名内部类的区别是高频追问：Lambda 的 this 指外部对象，匿名类指自身；Lambda 靠 invokedynamic 实现，不生成额外 class 文件。落点是把行为当参数传递，集合处理变声明式。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "Lambda 本质是函数式接口的简写；函数式接口的定义（只有一个抽象方法、可加 @FunctionalInterface）；Stream 的三段结构（创建、中间操作、终端操作）；filter/map/collect 最常用的链；Lambda 与匿名内部类的区别（this 指向、编译产物）。",
+          "weight": 3,
+          "ambiguityHint": "未说明Lambda 与 Stream 基础中的关键技术要点",
+          "followupPrompt": "对集合做过滤和统计时，Stream 在哪一步真正开始读取元素？"
+        }
+      ]
+    },
+    {
+      "code": "JVM-001",
       "category": "JVM",
       "title": "JVM 内存结构",
-      "prompt": "介绍一下 JVM 的运行时数据区，哪些是线程共享、哪些是线程私有的？堆里又怎么划分？",
-      "referenceAnswer": "运行时数据区包括：程序计数器（线程私有，记录下一条字节码指令地址，唯一不会 OOM 的区域）、虚拟机栈（线程私有，每个方法一个栈帧，存局部变量表、操作数栈等，StackOverflowError 多出于此）、本地方法栈（线程私有，服务 native 方法）、堆（线程共享，存对象实例和数组，GC 主战场）、方法区（线程共享，存类信息、常量、静态变量，JDK8 后用元空间实现，放在本地内存）。堆按分代划为新生代（Eden 和两个 Survivor）和老年代，新生代用复制算法，老年代多用标记整理或标记清除。字符串常量池在 JDK7 后移到堆中。",
-      "oralSummary": "我按线程共享和私有来记：堆和方法区是共享的，程序计数器、虚拟机栈、本地方法栈是每个线程一份的。对象基本都放堆里，堆分新生代和老年代，新生代又分 Eden 和两个 Survivor。方法区 JDK8 之后叫元空间，放在本地内存，存类信息这些。",
+      "prompt": "说说JVM 内存结构。",
+      "referenceAnswer": "核心结论：运行时数据区分五块——堆和方法区是线程共享的；虚拟机栈、本地方法栈、程序计数器是线程私有的。\n\n堆：存放几乎所有对象实例和数组，是 GC 的主战场。内部按分代划分：新生代（Eden 区 + 两个 Survivor 区）和老年代。\n\n方法区：存类信息、常量、静态变量、即时编译后的代码。JDK 8 起它用本地内存中的「元空间」实现（之前是堆里的永久代），好处是不再受堆大小限制、更不容易溢出。\n\n虚拟机栈：每个线程一个，方法被调用就压入一个栈帧，栈帧里存局部变量表、操作数栈、方法出口等——所以局部变量是存在栈上的。栈溢出就是 StackOverflowError（递归太深）。\n\n本地方法栈：和虚拟机栈类似，服务于 native 方法。\n\n程序计数器：记录当前线程执行到的字节码位置，是唯一不会发生 OutOfMemoryError 的区域。\n\n对象创建过程：检查类是否已加载 → 在堆上分配内存（指针碰撞或空闲列表）→ 内存置零初始化 → 设置对象头（类型指针、哈希值、GC 分代年龄）→ 执行构造方法完成赋值。",
+      "oralSummary": "JVM 内存我按共享和私有来记。堆和方法区是线程共享的：堆放几乎所有对象实例，是 GC 的主战场，分新生代和老年代；方法区存类信息、常量和静态变量，JDK 8 之后用本地内存的元空间实现，不再受堆大小限制。虚拟机栈、本地方法栈和程序计数器是线程私有的：每个方法调用压一个栈帧，局部变量就在栈上，递归太深就是栈溢出；程序计数器记录执行位置，也是唯一不会内存溢出的区域。对象创建大致是查类加载、分配内存、置零、设对象头、最后执行构造方法。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "areas",
-          "description": "完整列出五大运行时数据区",
+          "code": "point_1",
+          "description": "五大区域：堆、方法区、虚拟机栈、本地方法栈、程序计数器，各存什么",
           "weight": 2,
-          "ambiguityHint": "漏掉程序计数器或本地方法栈",
-          "followupPrompt": "JVM 运行时数据区完整列出来有哪些？"
+          "ambiguityHint": "未说清：五大区域",
+          "followupPrompt": "同一个方法被两个线程同时调用时，局部变量和共享对象分别放在哪里？"
         },
         {
-          "code": "shared_private",
-          "description": "正确区分线程共享与私有",
-          "weight": 2,
-          "ambiguityHint": "把栈说成共享或堆说成私有",
-          "followupPrompt": "这些区域里，哪些由线程共享，哪些是每个线程独有的？"
+          "code": "point_2",
+          "description": "哪些是线程共享、哪些是线程私有",
+          "weight": 3,
+          "ambiguityHint": "未说清：哪些是线程共享、哪些是线程私有",
+          "followupPrompt": "能具体说说哪些是线程共享、哪些是线程私有吗？"
         },
         {
-          "code": "heap_generations",
-          "description": "说明堆的新生代/老年代划分",
+          "code": "point_3",
+          "description": "对象创建过程：类加载检查 → 分配内存 → 初始化 → 设置对象头 → 构造方法",
           "weight": 2,
-          "ambiguityHint": "只说堆存对象，没分代",
-          "followupPrompt": "采用分代管理时，堆内存是怎么划分的？"
+          "ambiguityHint": "未说清：对象创建过程",
+          "followupPrompt": "能具体说说对象创建过程吗？"
         },
         {
-          "code": "metaspace",
-          "description": "说明方法区 JDK8 后为元空间在本地内存",
+          "code": "point_4",
+          "description": "方法区在 JDK 8 之后变成元空间，区别在哪",
           "weight": 1,
-          "ambiguityHint": "还说永久代且不提版本变化",
-          "followupPrompt": "JDK 8 以后方法区由什么实现，使用哪一部分内存？"
+          "ambiguityHint": "未说清：方法区在 JDK 8 之后变成元空间，区别在哪",
+          "followupPrompt": "能具体说说方法区在 JDK 8 之后变成元空间，区别在哪吗？"
         }
       ]
     },
     {
-      "code": "CONC-THREADPOOL-001",
+      "code": "JVM-002",
+      "category": "JVM",
+      "title": "GC：如何判断对象死亡与回收算法",
+      "prompt": "说说GC：如何判断对象死亡与回收算法。",
+      "referenceAnswer": "核心结论：JVM 用可达性分析判断对象死亡——从 GC Roots 出发走不到的对象才可以回收；回收算法按分代选用不同的。\n\n为什么不用引用计数：解决不了循环引用。A 引用 B、B 引用 A，两者计数都不为 0，但已经没人能用它们了，永远回收不掉。\n\nGC Roots 包括：虚拟机栈中引用的对象、类静态变量引用的对象、常量引用的对象、本地方法栈中引用的对象等。\n\n四种引用：强引用就是普通赋值，只要还被引用就永不回收，宁可 OOM；软引用在内存不足时被回收，适合做缓存；弱引用活不过下一次 GC，典型应用是 WeakHashMap；虚引用不决定对象生命周期，只用来在对象被回收时收到一个通知。\n\n三种算法：标记-清除简单但会产生内存碎片；标记-复制把存活对象复制到另一半空间，无碎片但浪费一半内存；标记-整理把存活对象向一端移动，无碎片也不浪费空间，但移动成本高。\n\n分代思想：绝大多数对象朝生夕死，所以新生代用复制算法高频回收（Eden 和 Survivor 的比例是 8:1:1，实际浪费只有 10%）；老年代对象存活率高、回收低频，用标记-整理。",
+      "oralSummary": "判断对象死亡，JVM 用的是可达性分析，不用引用计数，因为引用计数解决不了循环引用，两个对象互相引用就永远回收不掉。做法是从 GC Roots 出发，比如栈里引用的对象、静态变量，能走到的活、走不到的回收。引用分四种：强引用不回收，软引用内存不足才回收适合做缓存，弱引用活不过下一次 GC，虚引用只用来收回收通知。算法上新生代对象朝生夕死，用复制算法高频收；老年代存活率高，用标记整理。标记清除简单但有碎片，这就是分代的原因。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "引用计数法为什么不用，可达性分析与 GC Roots 有哪些",
+          "weight": 2,
+          "ambiguityHint": "未说清：引用计数法为什么不用，可达性分析与 GC Roots 有哪些",
+          "followupPrompt": "两个对象只互相引用时，怎样判断垃圾收集器还能不能回收它们？"
+        },
+        {
+          "code": "point_2",
+          "description": "四种引用：强、软、弱、虚，各自什么时候被回收",
+          "weight": 3,
+          "ambiguityHint": "未说清：四种引用",
+          "followupPrompt": "能具体说说四种引用吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "标记-清除、标记-复制、标记-整理三种算法的取舍",
+          "weight": 2,
+          "ambiguityHint": "未说清：标记-清除、标记-复制、标记-整理三种算法的取舍",
+          "followupPrompt": "能具体说说标记-清除、标记-复制、标记-整理三种算法的取舍吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "分代收集思想：新生代与老年代为什么分开收",
+          "weight": 1,
+          "ambiguityHint": "未说清：分代收集思想",
+          "followupPrompt": "能具体说说分代收集思想吗？"
+        }
+      ]
+    },
+    {
+      "code": "JVM-003",
+      "category": "JVM",
+      "title": "JVM 调优与 OOM 排查思路",
+      "prompt": "说说JVM 调优与 OOM 排查思路。",
+      "referenceAnswer": "核心结论：实习面试答到「会定位问题、会用工具看堆和线程」就足够了，重点是思路而不是背参数。\n\n常用参数：-Xms 是堆的初始大小，-Xmx 是堆的最大大小（生产环境常把两者设成相等，避免堆动态伸缩带来抖动）；-Xss 是单个线程的栈大小；元空间大小由 -XX:MetaspaceSize 控制。\n\n堆 OOM 排查（报错 Java heap space）：启动时加 -XX:+HeapDumpOnOutOfMemoryError，让 JVM 在 OOM 时自动保存堆转储；再用 MAT 或 JVisualVM 打开 dump，看占用最大的对象和它的引用链，判断是内存泄漏（该释放的对象还被引用着）还是单纯容量不够（那就调大 -Xmx 或优化数据量）。\n\n其他 OOM：Metaspace 溢出多半是动态生成的类太多（大量代理、脚本引擎）；栈溢出多半是无限递归。\n\nCPU 飙高排查：top 找到最耗 CPU 的进程 → top -Hp 进程号找到最耗 CPU 的线程 → 把线程 id 转成十六进制 → 在 jstack 输出里按这个 nid 找对应线程的堆栈，看它卡在哪段代码（常见是死循环或频繁 GC）。\n\n补充：怀疑 GC 有问题时看 GC 日志的回收频率和停顿时间，或用 jstat -gcutil 周期性观察各内存区的占用趋势。",
+      "oralSummary": "调优这块我先说思路，不背参数。常用参数我知道 Xms 是初始堆、Xmx 是最大堆，生产上常设成相等避免抖动，Xss 是线程栈大小。遇到堆内存溢出，我会先让 JVM 在溢出时自动保存堆转储，再用 MAT 看占用最大的对象和引用链，判断是泄漏还是容量不够。CPU 飙高的话，先 top 找到最耗 CPU 的进程和线程，把线程 id 转十六进制，再去 jstack 里找对应堆栈，看它卡在哪段代码。怀疑 GC 就看日志或用 jstat 观察各区占用趋势。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "常见参数：-Xms、-Xmx、-Xss 分别控制什么",
+          "weight": 2,
+          "ambiguityHint": "未说清：常见参数",
+          "followupPrompt": "服务频繁 Full GC 时，你会先检查哪些运行参数和监控指标？"
+        },
+        {
+          "code": "point_2",
+          "description": "线上 OOM 先看什么：堆转储、jmap、jstack、GC 日志",
+          "weight": 3,
+          "ambiguityHint": "未说清：线上 OOM 先看什么",
+          "followupPrompt": "能具体说说线上 OOM 先看什么吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "CPU 飙高排查：top 定位线程 → jstack 看堆栈",
+          "weight": 2,
+          "ambiguityHint": "未说清：CPU 飙高排查",
+          "followupPrompt": "能具体说说CPU 飙高排查吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "实习阶段能答到什么程度：说清思路比背参数更重要",
+          "weight": 1,
+          "ambiguityHint": "未说清：实习阶段能答到什么程度",
+          "followupPrompt": "能具体说说实习阶段能答到什么程度吗？"
+        }
+      ]
+    },
+    {
+      "code": "JVM-004",
+      "category": "JVM",
+      "title": "类加载过程与双亲委派",
+      "prompt": "说说类加载过程与双亲委派。",
+      "referenceAnswer": "核心结论：类从加载到使用经历 加载 → 验证 → 准备 → 解析 → 初始化 五个阶段；双亲委派保证核心类不被冒充、同一个类只被加载一次。\n\n五个阶段：加载是把类的字节码读入内存并生成 Class 对象；验证是检查字节码格式与安全性；准备是给静态变量分配内存并赋「零值」（int 是 0、引用是 null，注意此时还不是代码里写的值）；解析是把符号引用替换为直接引用；初始化才真正执行静态代码块和静态变量的赋值。特例：static final 的编译期常量在准备阶段就直接赋真实值，因为编译时已经确定。\n\n双亲委派：类加载器收到加载请求时，先委派给父加载器去试，父加载器加载不了才自己加载。层级从上到下是：启动类加载器（加载核心库，如 java.lang.*）→ 扩展类加载器 → 应用类加载器（加载 classpath）→ 自定义类加载器。\n\n为什么要这样：自己写一个 java.lang.String 也永远加载不到，因为请求先到启动类加载器、由它加载官方版本，防止核心 API 被篡改；同时保证同一个类在各加载器之间是同一份，不会重复。\n\n打破双亲委派的场景：SPI 机制（如 JDBC 驱动需要由应用类加载器加载，靠线程上下文类加载器实现）、Tomcat 为每个 Web 应用做类隔离等，了解即可。",
+      "oralSummary": "类加载我记五步：加载、验证、准备、解析、初始化。容易被追问的是准备阶段，静态变量这时只赋零值，比如 int 是 0、引用是 null，代码里写的值要到初始化阶段才赋；static final 的编译期常量是例外，准备阶段就直接给真实值。双亲委派是加载请求先给父加载器，父加载不了才自己加载，层级是启动、扩展、应用类加载器。它的好处是防止核心类被篡改，自己写一个 java.lang.String 也加载不到，同时保证同一个类只加载一份。打破的场景像 JDBC 的 SPI、Tomcat 的类隔离，了解即可。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "加载 → 验证 → 准备 → 解析 → 初始化的顺序，准备阶段赋什么值",
+          "weight": 2,
+          "ambiguityHint": "未说清：加载 → 验证 → 准备 → 解析 → 初始化的顺序，准备阶段赋什么值",
+          "followupPrompt": "一个类从被首次加载到首次创建对象，中间经历哪些阶段？"
+        },
+        {
+          "code": "point_2",
+          "description": "双亲委派模型：三层类加载器与委派流程",
+          "weight": 3,
+          "ambiguityHint": "未说清：双亲委派模型",
+          "followupPrompt": "能具体说说双亲委派模型吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "为什么要双亲委派：避免核心类被篡改",
+          "weight": 2,
+          "ambiguityHint": "未说清：为什么要双亲委派",
+          "followupPrompt": "能具体说说为什么要双亲委派吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "什么场景会打破双亲委派（了解即可）",
+          "weight": 1,
+          "ambiguityHint": "未说清：什么场景会打破双亲委派（了解即可）",
+          "followupPrompt": "能具体说说什么场景会打破双亲委派（了解即可）吗？"
+        }
+      ]
+    },
+    {
+      "code": "CONC-001",
       "category": "并发",
       "title": "线程池核心参数与执行流程",
-      "prompt": "线程池有哪些核心参数？提交一个任务后，线程池的执行流程是怎样的？",
-      "referenceAnswer": "ThreadPoolExecutor 核心参数：corePoolSize 核心线程数、maximumPoolSize 最大线程数、keepAliveTime 非核心线程空闲存活时间、workQueue 任务队列、threadFactory 线程工厂、handler 拒绝策略。流程：提交任务时，若当前线程数小于核心线程数，直接新建核心线程执行；否则任务进队列等待；队列满且线程数小于最大线程数时新建非核心线程；队列满且线程数已达最大时触发拒绝策略。常用拒绝策略有 AbortPolicy 抛异常、CallerRunsPolicy 调用者线程自己执行、DiscardPolicy 直接丢弃、DiscardOldestPolicy 丢弃队列最旧任务。Executors 工厂方法如 newFixedThreadPool 用无界队列、newCachedThreadPool 最大线程数近乎无限，都有 OOM 风险，生产建议手动用 ThreadPoolExecutor 并给有界队列。",
-      "oralSummary": "我记六个参数：核心线程数、最大线程数、空闲存活时间、任务队列、线程工厂和拒绝策略。流程是先看核心线程满没满，没满就新建；满了进队列；队列满了再扩到最大线程数；还满就走拒绝策略。实际项目里我不会用 Executors 的快捷方法，队列无界容易 OOM，一般自己构造并用有界队列。",
+      "prompt": "说说线程池核心参数与执行流程。",
+      "referenceAnswer": "核心结论：线程池按「核心线程 → 阻塞队列 → 最大线程 → 拒绝策略」的顺序处理任务；参数要按任务类型定，CPU 密集型接近 CPU 核数，IO 密集型可以更大。\n\n七大参数：corePoolSize（核心线程数）、maximumPoolSize（最大线程数）、keepAliveTime + unit（非核心线程的空闲存活时间）、workQueue（阻塞队列）、threadFactory（线程工厂，可以给线程起有意义的名字方便排查）、handler（拒绝策略）。\n\n执行流程：提交任务时，若运行线程数小于核心数，新建核心线程执行；核心线程满了，任务进队列排队；队列也满了，新建非核心线程直到达到最大线程数；再满，就执行拒绝策略。\n\n四种拒绝策略：AbortPolicy 直接抛异常（默认）；CallerRunsPolicy 让提交任务的线程自己执行，相当于天然限流；DiscardPolicy 静默丢弃新任务；DiscardOldestPolicy 丢弃队列里最老的任务再重试提交。\n\n为什么不用 Executors：newFixedThreadPool 和 newSingleThreadExecutor 用的是无界队列，任务堆积会把内存撑爆 OOM；newCachedThreadPool 的最大线程数是 Integer.MAX_VALUE，可能建出海量线程。正规做法是直接用 ThreadPoolExecutor，自己指定有界队列和明确的参数。",
+      "oralSummary": "线程池我先讲执行顺序：任务进来，先用核心线程，核心满了进阻塞队列，队列也满了就建非核心线程直到最大线程数，再满就走拒绝策略。七大参数就是核心数、最大数、存活时间、队列、线程工厂和拒绝策略。拒绝策略四种：直接抛异常、让提交者自己执行、静默丢弃、丢最老的再重试，其中 CallerRuns 相当于天然限流。参数按任务类型定，CPU 密集接近核数，IO 密集可以更大。我不会用 Executors 快捷创建，因为它要么是无界队列会堆到内存溢出，要么线程数无上限。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "params",
-          "description": "列全六个核心参数",
+          "code": "point_1",
+          "description": "七大参数：核心线程数、最大线程数、存活时间、队列、工厂、拒绝策略",
           "weight": 2,
-          "ambiguityHint": "漏掉拒绝策略或线程工厂",
-          "followupPrompt": "构造线程池时，需要配置哪些核心参数？"
+          "ambiguityHint": "未说清：七大参数",
+          "followupPrompt": "创建线程池时，哪些参数会影响线程数量和任务等待方式？"
         },
         {
-          "code": "flow",
-          "description": "按核心线程→队列→最大线程→拒绝的顺序说明流程",
+          "code": "point_2",
+          "description": "提交任务后的执行顺序：核心线程 → 队列 → 最大线程 → 拒绝策略",
           "weight": 3,
-          "ambiguityHint": "顺序说反，如先扩最大线程再进队列",
-          "followupPrompt": "从提交任务到触发拒绝，线程池依次做哪些判断？"
+          "ambiguityHint": "未说清：提交任务后的执行顺序",
+          "followupPrompt": "能具体说说提交任务后的执行顺序吗？"
         },
         {
-          "code": "reject_policies",
-          "description": "说出至少两种拒绝策略及行为",
+          "code": "point_3",
+          "description": "四种拒绝策略分别在什么场景用",
           "weight": 2,
-          "ambiguityHint": "只提名字不说行为",
-          "followupPrompt": "能说出两种拒绝策略各自怎样处理任务吗？"
+          "ambiguityHint": "未说清：四种拒绝策略分别在什么场景用",
+          "followupPrompt": "能具体说说四种拒绝策略分别在什么场景用吗？"
         },
         {
-          "code": "executors_risk",
-          "description": "指出 Executors 无界队列/无限线程的 OOM 风险",
+          "code": "point_4",
+          "description": "为什么不建议用 Executors 快捷创建线程池",
           "weight": 1,
-          "ambiguityHint": "没提生产禁用原因",
-          "followupPrompt": "使用 Executors 的快捷方法时，资源耗尽的风险从哪里来？"
+          "ambiguityHint": "未说清：为什么不建议用 Executors 快捷创建线程池",
+          "followupPrompt": "能具体说说为什么不建议用 Executors 快捷创建线程池吗？"
         }
       ]
     },
     {
-      "code": "CONC-SYNC-001",
+      "code": "CONC-002",
       "category": "并发",
       "title": "synchronized 与 volatile",
-      "prompt": "synchronized 和 volatile 分别解决什么问题？volatile 能保证原子性吗？",
-      "referenceAnswer": "synchronized 是互斥锁，保证同一时刻只有一个线程进入临界区，同时保证可见性和有序性，适合保护复合操作。volatile 保证变量的可见性（写后其他线程立刻能读到最新值，靠内存屏障）和禁止指令重排序，但不保证原子性：i++ 是读、改、写三步，volatile 修饰的 i 多线程自增仍会丢更新。典型场景：volatile 用于状态标志位、双重检查锁单例里防止对象半初始化；synchronized 用于计数器、临界区。synchronized 锁升级包括偏向锁、轻量级锁、重量级锁（JDK15 后偏向锁被禁用/移除），它是可重入的非公平锁。",
-      "oralSummary": "我的理解是 synchronized 管互斥加可见性，volatile 只管可见性和禁止重排序，不管原子性。像 i++ 这种读改写三步，volatile 也保不住，还是会丢。volatile 我一般用在标志位和双重检查锁单例上，真正的临界区还是得上锁。",
+      "prompt": "说说synchronized 与 volatile。",
+      "referenceAnswer": "核心结论：synchronized 靠锁同时保证原子性、可见性和有序性；volatile 只保证可见性和有序性，不保证原子性，适合做状态标记。\n\nsynchronized 的三种用法：修饰实例方法（锁当前对象 this）、修饰静态方法（锁 Class 对象）、修饰代码块（锁括号里指定的对象）。JDK 6 之后有锁升级优化：无锁 → 偏向锁（无竞争时几乎零成本）→ 轻量级锁（少量竞争，CAS 自旋）→ 重量级锁（竞争激烈，线程阻塞），随竞争程度升级，一般不会降级。\n\nvolatile 的两个作用：一是可见性——写 volatile 变量会立即刷回主内存，读会从主内存读最新值；二是有序性——通过内存屏障禁止指令重排序。经典例子是双重检查锁单例：instance 必须加 volatile，否则另一个线程可能拿到「引用已赋值但构造还没执行完」的半成品对象。\n\ni++ 为什么不安全：i++ 是 读—改—写 三个步骤，volatile 只能保证每一步读到的是最新值，挡不住两个线程交错执行（都读到 5，各自写回 6，结果只加了一次）。解决办法：synchronized、Lock，或 AtomicInteger 的 CAS 自增。\n\nhappens-before 举例：对一个锁的解锁 happens-before 后续对同一锁的加锁；对 volatile 变量的写 happens-before 后续对它的读；线程 start() 之前的操作 happens-before 线程内的动作。",
+      "oralSummary": "这两个的区别是，synchronized 靠锁同时保证原子性、可见性和有序性；volatile 只保证可见性和有序性，不保证原子性，适合做状态标记。synchronized 有三种用法：锁实例方法、锁静态方法、锁代码块，JDK 6 之后还会随竞争程度从偏向锁升级到轻量级、重量级锁。volatile 的经典例子是双重检查锁单例，instance 必须加 volatile，不然别的线程可能拿到引用已赋值但构造没完成的半成品。i++ 是读、改、写三步，volatile 挡不住交错，要用 synchronized 或者 AtomicInteger。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "sync_semantics",
-          "description": "说明 synchronized 互斥+可见+有序",
+          "code": "point_1",
+          "description": "synchronized 的三种用法与锁升级（偏向锁 → 轻量级锁 → 重量级锁）大致过程",
           "weight": 2,
-          "ambiguityHint": "只说加锁，没提可见性",
-          "followupPrompt": "synchronized 对并发访问提供了哪些保证？"
+          "ambiguityHint": "未说清：synchronized 的三种用法与锁升级（偏向锁 → 轻量级锁 → 重量级锁）大致过程",
+          "followupPrompt": "synchronized 放在静态方法和普通实例方法上，线程争用的是同一把锁吗？"
         },
         {
-          "code": "volatile_semantics",
-          "description": "说明 volatile 可见性与禁止重排序",
-          "weight": 2,
-          "ambiguityHint": "把 volatile 说成也能互斥",
-          "followupPrompt": "volatile 对其他线程读到的值和指令执行顺序有什么影响？"
-        },
-        {
-          "code": "atomicity",
-          "description": "明确 volatile 不保证原子性并以 i++ 为例",
+          "code": "point_2",
+          "description": "volatile 保证可见性与有序性，但不保证原子性",
           "weight": 3,
-          "ambiguityHint": "认为 volatile 能保证 i++ 安全",
-          "followupPrompt": "以 i++ 为例，volatile 能保证整个操作的原子性吗？"
+          "ambiguityHint": "未说清：volatile 保证可见性与有序性，但不保证原子性",
+          "followupPrompt": "能具体说说volatile 保证可见性与有序性，但不保证原子性吗？"
         },
         {
-          "code": "use_cases",
-          "description": "给出各自典型使用场景",
+          "code": "point_3",
+          "description": "i++ 为什么线程不安全，怎么改（AtomicInteger / synchronized）",
+          "weight": 2,
+          "ambiguityHint": "未说清：i++ 为什么线程不安全，怎么改（AtomicInteger / synchronized）",
+          "followupPrompt": "能具体说说i++ 为什么线程不安全，怎么改（AtomicInteger / synchronized）吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "happens-before 原则能说出两三条即可",
           "weight": 1,
-          "ambiguityHint": "说不出使用场景",
-          "followupPrompt": "这两种机制各适合什么使用场景？"
+          "ambiguityHint": "未说清：happens-before 原则能说出两三条即可",
+          "followupPrompt": "能具体说说happens-before 原则能说出两三条即可吗？"
         }
       ]
     },
     {
-      "code": "MYSQL-INDEX-001",
+      "code": "CONC-003",
+      "category": "并发",
+      "title": "ConcurrentHashMap 原理",
+      "prompt": "说说ConcurrentHashMap 原理。",
+      "referenceAnswer": "核心结论：JDK 8 的 ConcurrentHashMap 用「和 HashMap 相同的数组 + 链表/红黑树结构 + CAS + synchronized 只锁单个桶头」实现高并发，放弃了 JDK 7 的分段锁。\n\nJDK 7 的做法：把表拆成默认 16 个 Segment，每段是一把 ReentrantLock，不同段的操作可以并行，并发度等于段数；但结构复杂、内存占用也大。\n\nJDK 8 的做法：锁粒度细化到桶。put 时如果目标桶为空，用 CAS 直接放入，不加锁；桶非空时只 synchronized 锁住桶头节点，在这一条链表/树上操作，其他桶完全不受影响。扩容时支持多线程协助迁移（已经迁移完的桶会放一个 ForwardingNode 做标记）。\n\n为什么比 Hashtable 快：Hashtable 是整张表共用一把 synchronized 锁，所有线程串行竞争；ConcurrentHashMap 把竞争分散到各个桶上。\n\nsize() 为什么只是估算：它用 baseCount 加一组 CounterCell 分散计数再求和（类似 LongAdder 的思路，避免所有线程抢一个计数器），统计过程中仍有线程在并发修改，所以结果只是某一时刻的大致值，不能拿来做精确判断。",
+      "oralSummary": "ConcurrentHashMap 在 JDK 8 是这样做的：结构和 HashMap 一样，数组加链表或红黑树，但锁粒度细化到桶。put 的时候桶为空就用 CAS 直接放，不加锁；桶非空只 synchronized 锁住桶头节点，在这一条链表上操作，其他桶不受影响。JDK 7 是分段锁，默认 16 段，并发度就等于段数，结构还复杂。它比 Hashtable 快，就是因为 Hashtable 整张表一把锁，所有线程串行竞争。size 只是估算值，因为它分散计数、统计时还有线程在改，不能拿来做精确判断。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "JDK 7 分段锁与 JDK 8 的 CAS + synchronized 锁桶头的区别",
+          "weight": 3,
+          "ambiguityHint": "未说清：JDK 7 分段锁与 JDK 8 的 CAS + synchronized 锁桶头的区别",
+          "followupPrompt": "两个线程同时更新不同的桶时，不同 JDK 版本的 ConcurrentHashMap 如何控制竞争？"
+        },
+        {
+          "code": "point_2",
+          "description": "为什么比 Hashtable 快",
+          "weight": 2,
+          "ambiguityHint": "未说清：为什么比 Hashtable 快",
+          "followupPrompt": "能具体说说为什么比 Hashtable 快吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "size() 统计为什么只是估算值",
+          "weight": 2,
+          "ambiguityHint": "未说清：size() 统计为什么只是估算值",
+          "followupPrompt": "能具体说说size() 统计为什么只是估算值吗？"
+        }
+      ]
+    },
+    {
+      "code": "CONC-004",
+      "category": "并发",
+      "title": "Lock 与 AQS 基础",
+      "prompt": "说说Lock 与 AQS 基础。",
+      "referenceAnswer": "核心结论：ReentrantLock 是可重入的显式锁，功能比 synchronized 多；它和大多数并发工具的底层都是 AQS，AQS 的核心是「一个 state 变量 + 一个 FIFO 等待队列」。\n\nReentrantLock 与 synchronized 的区别：Lock 可以可中断地获取锁（lockInterruptibly，等待时能响应中断）、可以超时尝试（tryLock，拿不到就放弃，不死等）、可以设置公平锁（按排队顺序来）、一把锁可以绑定多个 Condition 做精确唤醒（比如生产者只唤醒消费者）。代价是必须手动 unlock，且要放在 finally 里防止死锁。\n\nAQS 的思想：state 表示同步状态——对锁来说 0 是空闲，大于 0 是被持有且数值等于重入次数；抢锁失败的线程会被封装成 Node，放进一个 CLH 变体的双向队列里排队阻塞；释放锁时唤醒队首节点。ReentrantLock、Semaphore、CountDownLatch 都是把自己的语义映射到这个 state 上。\n\n常用工具类：CountDownLatch 是倒计时门栓，state 就是计数，减到 0 一次性放行所有等待者（如主线程等多个子任务都完成），用完不能重置；CyclicBarrier 是可循环使用的栅栏，一组线程互相等齐再一起走（如多线程分片计算后汇总）；Semaphore 用许可数控制并发量，常用来限流。",
+      "oralSummary": "ReentrantLock 是显式锁，功能比 synchronized 多：能可中断地等锁、能超时尝试拿不到就放弃、能设公平锁、一把锁还能绑多个 Condition 精确唤醒。代价是必须手动 unlock 并放 finally 里，不然容易死锁。它和大多数并发工具的底层都是 AQS，核心就是一个 state 变量加一个 FIFO 等待队列，抢不到的线程排队阻塞，释放时唤醒队首。工具类我这样区分：CountDownLatch 是倒计时门栓，减到零一次性放行，不能重置；CyclicBarrier 是栅栏，一组线程互相等齐再一起走，可以循环用；Semaphore 控制并发许可数，常用来限流。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "ReentrantLock 与 synchronized 的区别：可中断、可超时、公平锁",
+          "weight": 3,
+          "ambiguityHint": "未说清：ReentrantLock 与 synchronized 的区别：可中断、可超时、公平锁",
+          "followupPrompt": "线程获取 ReentrantLock 失败时，等待信息保存在哪里？"
+        },
+        {
+          "code": "point_2",
+          "description": "AQS 大致思想：state + CLH 队列",
+          "weight": 2,
+          "ambiguityHint": "未说清：AQS 大致思想",
+          "followupPrompt": "能具体说说AQS 大致思想吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "CountDownLatch、CyclicBarrier 各用在什么场景",
+          "weight": 2,
+          "ambiguityHint": "未说清：CountDownLatch、CyclicBarrier 各用在什么场景",
+          "followupPrompt": "能具体说说CountDownLatch、CyclicBarrier 各用在什么场景吗？"
+        }
+      ]
+    },
+    {
+      "code": "CONC-005",
+      "category": "并发",
+      "title": "ThreadLocal 原理与内存泄漏",
+      "prompt": "说说ThreadLocal 原理与内存泄漏。",
+      "referenceAnswer": "核心结论：ThreadLocal 让每个线程有自己独立的变量副本，靠的是 Thread 对象内部的 ThreadLocalMap，key 是 ThreadLocal 本身（弱引用），value 是你存的值（强引用）。\n\n要点展开：线程池场景下线程会复用，如果请求结束不 remove()，value 一直被引用，既可能内存泄漏，下一个请求复用同一线程还会读到上一个用户的数据，造成串号。key 设计成弱引用是为了 ThreadLocal 被回收时能留个清理机会，但这不是不 remove 的理由。标准用法：登录拦截器解析 Token 后把用户放进 ThreadLocal，业务层随取随用，在 afterCompletion 里 remove()。面试落点：这正是中小厂项目里存当前登录用户的主流做法，能和 JWT 登录题串起来答。",
+      "oralSummary": "ThreadLocal 让每个线程有自己独立的变量副本，靠的是 Thread 对象内部的 ThreadLocalMap，key 是 ThreadLocal 本身、弱引用，value 是存的值、强引用。坑在线程池场景：线程会复用，请求结束不 remove，value 一直被引用，既内存泄漏，下一个请求还会读到上一个用户的数据、造成串号。key 设计成弱引用只是留个清理机会，不是 不 remove 的理由。标准用法是登录拦截器解析 Token 后把用户放进 ThreadLocal，业务层随取随用，在 afterCompletion 里 remove。这正是中小厂项目存当前登录用户的主流做法。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "每个 Thread 有自己的 ThreadLocalMap；key 是 ThreadLocal 的弱引用、value 强引用；不 remove 为什么会内存泄漏和数据串扰；拦截器存登录用户、请求结束必须清理的标准用法。",
+          "weight": 3,
+          "ambiguityHint": "未说明ThreadLocal 原理与内存泄漏中的关键技术要点",
+          "followupPrompt": "在线程池里，两个请求碰巧复用了同一线程，ThreadLocal 中的旧值会怎样？"
+        }
+      ]
+    },
+    {
+      "code": "MYSQL-001",
       "category": "MySQL",
       "title": "MySQL 索引失效的场景",
-      "prompt": "哪些写法会导致 MySQL 索引失效？联合索引的最左前缀原则是什么？",
-      "referenceAnswer": "常见失效场景：对索引列做函数运算或类型转换（如 WHERE DATE(create_time)=...、字符串列传数字导致隐式转换）；LIKE 以 % 开头；联合索引不满足最左前缀（跳过第一列直接查第二列）；OR 连接的条件里有一列没索引；使用 !=、<>、NOT IN、IS NOT NULL 等可能走全表（是否失效取决于优化器成本估算，不是绝对）；索引列参与表达式运算。最左前缀原则：联合索引 (a,b,c) 相当于按 a、b、c 排序，查询条件从最左列开始连续匹配才能用上，遇到范围查询（>、<、between）后，后面的列不能再用于缩小范围但可用于索引条件下推过滤。是否走索引最终由优化器按成本决定，可用 EXPLAIN 看 type、key、rows 验证。",
-      "oralSummary": "我总结的失效场景主要有：索引列上套函数、隐式类型转换、LIKE 前面加百分号、联合索引没走最左前缀，还有 OR 里有一边没索引。联合索引我理解就是从最左边开始连续匹配，中间断了后面就用不上了，遇到范围查询后面的列也不能再缩小范围。最后到底走不走索引我会用 EXPLAIN 验证。",
+      "prompt": "说说MySQL 索引失效的场景。",
+      "referenceAnswer": "核心结论：索引失效的本质是「没法再用 B+ 树的顺序做查找」；验证方法只有一个——EXPLAIN 看 key（实际用的索引）和 type（访问类型）。\n\n最左前缀：联合索引 (a, b, c) 只能从 a 开始连续匹配。只查 b、c 用不上索引；查 a、c 只能用到 a 这一段。\n\n索引列上做函数或运算：WHERE YEAR(create_time) = 2024、WHERE id + 1 = 5，列被计算过就没法定位，要改写成范围条件，比如 create_time >= '2024-01-01' AND create_time < '2025-01-01'。\n\n隐式类型转换：列是 varchar 却传数字（WHERE phone = 138...），MySQL 会先把列的值转成数字再比较，等于对列用了函数，索引失效；反过来数字列传字符串常量则没问题，因为转的是常量。\n\nLIKE 左模糊：LIKE '%abc' 失效，LIKE 'abc%' 可以走索引的范围扫描。\n\n其他常见情况：OR 连接的两侧必须都有索引，否则整体走全表；联合索引里某个列用了范围查询（>、<），它右边的列就用不上索引了；!=、NOT IN 是否失效要看优化器估算的成本，并不必然失效。\n\n另外补一句：表数据太少或回表成本太高时，优化器会主动放弃索引走全表扫描，那是它的成本选择，不算「失效」。",
+      "oralSummary": "索引失效的本质，是没法再用 B+ 树的顺序查找，我验证只看 EXPLAIN 里的 key 和 type。常见场景我列几个：第一，联合索引不满足最左前缀，只查后面的列用不上；第二，在索引列上用函数或运算，比如对时间列取年份，列被计算过就没法定位，要改写成范围条件；第三，隐式类型转换，字符串列传数字会把列转成数字再比，等于用了函数；第四，like 以百分号开头。还有 OR 两侧必须都有索引，范围查询右边的列也会失效。表太小时优化器主动走全表，那是成本选择，不算失效。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "function_conversion",
-          "description": "说明函数运算/隐式转换导致失效",
+          "code": "point_1",
+          "description": "联合索引不满足最左前缀原则",
           "weight": 2,
-          "ambiguityHint": "只罗列场景不说原因",
-          "followupPrompt": "对索引列做运算或类型转换，为什么可能影响索引查找？"
+          "ambiguityHint": "未说清：联合索引不满足最左前缀原则",
+          "followupPrompt": "给三列建联合索引后，只按第二列查询会怎样影响查找范围？"
         },
         {
-          "code": "like_or",
-          "description": "说明 LIKE 前导 % 与 OR 无索引列失效",
+          "code": "point_2",
+          "description": "对索引列使用函数、运算或隐式类型转换（如字符串列传数字）",
           "weight": 2,
-          "ambiguityHint": "漏掉其中一类",
-          "followupPrompt": "使用 LIKE 或 OR 时，哪些写法可能导致索引失效？"
+          "ambiguityHint": "未说清：对索引列使用函数、运算或隐式类型转换（如字符串列传数字）",
+          "followupPrompt": "能具体说说对索引列使用函数、运算或隐式类型转换（如字符串列传数字）吗？"
         },
         {
-          "code": "leftmost_prefix",
-          "description": "正确解释最左前缀与范围查询截断",
+          "code": "point_3",
+          "description": "like 以 % 开头、or 连接非索引列",
           "weight": 3,
-          "ambiguityHint": "以为联合索引任意列都能单独用",
-          "followupPrompt": "联合索引从哪一列开始匹配，遇到范围条件后还能用到哪些列？"
+          "ambiguityHint": "未说清：like 以 % 开头、or 连接非索引列",
+          "followupPrompt": "能具体说说like 以 % 开头、or 连接非索引列吗？"
         },
         {
-          "code": "explain",
-          "description": "提到用 EXPLAIN 验证且优化器按成本选择",
+          "code": "point_4",
+          "description": "范围查询右边的列失效；!=、not in 在什么情况下失效",
+          "weight": 2,
+          "ambiguityHint": "未说清：范围查询右边的列失效；!=、not in 在什么情况下失效",
+          "followupPrompt": "能具体说说范围查询右边的列失效；!=、not in 在什么情况下失效吗？"
+        },
+        {
+          "code": "point_5",
+          "description": "怎么验证：explain 看 key 与 type",
           "weight": 1,
-          "ambiguityHint": "把失效说成绝对规则",
-          "followupPrompt": "怎样确认优化器最终是否选择了索引？"
+          "ambiguityHint": "未说清：怎么验证",
+          "followupPrompt": "能具体说说怎么验证吗？"
         }
       ]
     },
     {
-      "code": "MYSQL-TXN-001",
+      "code": "MYSQL-002",
+      "category": "MySQL",
+      "title": "慢 SQL 排查与优化",
+      "prompt": "说说慢 SQL 排查与优化。",
+      "referenceAnswer": "核心结论：流程是 先定位 → 再看执行计划 → 最后对症下药，不要上来就加索引。\n\n定位：开启慢查询日志（slow_query_log），把超过阈值的 SQL 抓出来，配合 pt-query-digest 这类工具按总耗时排序，先治最贵的那几条。\n\n看 EXPLAIN，重点四个字段：type 是访问类型，从好到差大致是 system > const > eq_ref > ref > range > index > ALL，出现 ALL 就是全表扫描；key 是实际用到的索引（为 NULL 说明没走索引）；rows 是预估扫描行数；Extra 里出现 Using filesort（排序没走索引）或 Using temporary（用了临时表）是危险信号。\n\n常见优化手段：给 WHERE、ORDER BY、JOIN 的列建合适的索引（联合索引注意列的顺序）；SELECT 只取需要的列，避免 select *，顺便可能用上覆盖索引免回表；子查询改写成 JOIN；不要在索引列上用函数。\n\n深分页：LIMIT 100000, 10 要先扫出 100010 行再把前 100000 行丢掉，越翻越慢。优化两种：记住上一页的最大 id，用 WHERE id > ? 接着查（适合连续翻页）；或先用覆盖索引查出这一页的 id，再回表取整行，即延迟关联。\n\n注意：索引不是越多越好，每个索引都要在写入时维护；给大表加索引用在线 DDL 并避开业务高峰。",
+      "oralSummary": "慢 SQL 我的流程是先定位、再看执行计划、最后对症下药，不上来就加索引。定位靠慢查询日志，把超阈值的 SQL 抓出来按总耗时排序，先治最贵的。然后看 EXPLAIN 四个字段：type 是不是全表扫描、key 用了哪个索引、rows 预估扫多少行、Extra 有没有文件排序或临时表。优化手段是给查询、排序、连接的列建合适的索引，只查需要的列顺便用覆盖索引，子查询改连接。深分页慢是因为要先扫出前面所有行再丢掉，我会用记住上一页最大 id 的游标方式，或者先查 id 再回表。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "先定位：慢查询日志、explain 执行计划看哪些字段",
+          "weight": 2,
+          "ambiguityHint": "未说清：先定位",
+          "followupPrompt": "用户反馈某个列表接口很慢，如何确认耗时集中在哪条 SQL 上？"
+        },
+        {
+          "code": "point_2",
+          "description": "常见手段：加合适的索引、避免 select *、改写子查询为 join",
+          "weight": 3,
+          "ambiguityHint": "未说清：常见手段",
+          "followupPrompt": "能具体说说常见手段吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "深分页为什么慢，游标/延迟关联怎么优化",
+          "weight": 2,
+          "ambiguityHint": "未说清：深分页为什么慢，游标/延迟关联怎么优化",
+          "followupPrompt": "能具体说说深分页为什么慢，游标/延迟关联怎么优化吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "大表加索引的注意事项（了解即可）",
+          "weight": 1,
+          "ambiguityHint": "未说清：大表加索引的注意事项（了解即可）",
+          "followupPrompt": "能具体说说大表加索引的注意事项（了解即可）吗？"
+        }
+      ]
+    },
+    {
+      "code": "MYSQL-003",
+      "category": "MySQL",
+      "title": "索引结构：为什么用 B+ 树",
+      "prompt": "说说索引结构：为什么用 B+ 树。",
+      "referenceAnswer": "核心结论：InnoDB 用 B+ 树，是因为它矮胖（查一行只要 3~4 次磁盘 IO）、叶子节点相连（范围查询快）、并且和磁盘页的大小天然匹配。\n\n和红黑树比：红黑树是二叉树，数据量一大树就很高，每往下一层就是一次磁盘 IO，太慢。和 B 树比：B 树的每个节点都存数据，一页（16KB）能放下的键就少，树更高；B+ 树的非叶子节点只存键不存数据，一页能放上千个键，千万级数据也就 3~4 层。\n\n范围查询：B+ 树的叶子节点用双向链表按顺序相连，找到起点后顺着链表扫就行；B 树则要中序遍历跳来跳去。\n\n聚簇索引与二级索引：InnoDB 的表数据本身就存在主键索引的叶子节点里，这棵树就是聚簇索引，一张表只有一个；二级索引的叶子节点存的不是整行数据，而是主键值。\n\n回表：用二级索引查到主键值后，还要回聚簇索引里把整行取出来，多一次查找。如果要查的列都在二级索引里（覆盖索引），就能直接返回、不回表，这是常见的优化点。\n\n代价：索引占磁盘空间，写入时还要维护 B+ 树，所以不是越多越好。另外主键建议用自增 id：顺序插入不产生页分裂，且二级索引里存的主键值小（用 UUID 当主键正好两个毛病全占）。",
+      "oralSummary": "InnoDB 用 B+ 树，我的理解有三点：第一它矮胖，非叶子节点只存键不存数据，一页能放上千个键，千万级数据也就三四层，查一行只要几次磁盘 IO；第二叶子节点用链表按顺序相连，范围查询找到起点顺着扫就行；第三它和磁盘页大小天然匹配。聚簇索引就是表数据本身，叶子存整行，一张表只有一个；二级索引叶子存主键值，用它查整行要再回聚簇索引，这叫回表。要查的列都在二级索引里就是覆盖索引，不用回表。主键我建议自增 id，顺序插入不产生页分裂。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "B+ 树 vs B 树 vs 红黑树：矮胖、叶子链表、范围查询友好",
+          "weight": 2,
+          "ambiguityHint": "未说清：B+ 树 vs B 树 vs 红黑树",
+          "followupPrompt": "一次范围查询需要沿索引连续读取多行，哪种树结构更方便，为什么？"
+        },
+        {
+          "code": "point_2",
+          "description": "聚簇索引与二级索引的区别，什么是回表",
+          "weight": 3,
+          "ambiguityHint": "未说清：聚簇索引与二级索引的区别，什么是回表",
+          "followupPrompt": "能具体说说聚簇索引与二级索引的区别，什么是回表吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "覆盖索引：查询列都在索引里就不用回表",
+          "weight": 2,
+          "ambiguityHint": "未说清：覆盖索引",
+          "followupPrompt": "能具体说说覆盖索引吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "索引不是越多越好：写入成本与空间成本",
+          "weight": 1,
+          "ambiguityHint": "未说清：索引不是越多越好",
+          "followupPrompt": "能具体说说索引不是越多越好吗？"
+        }
+      ]
+    },
+    {
+      "code": "MYSQL-004",
       "category": "MySQL",
       "title": "事务、隔离级别与 MVCC",
-      "prompt": "MySQL 有哪些事务隔离级别？默认级别解决什么问题？MVCC 是怎么实现的？",
-      "referenceAnswer": "隔离级别由低到高：读未提交（脏读）、读已提交（不可重复读）、可重复读（幻读，InnoDB 默认）、串行化。InnoDB 默认可重复读，靠 MVCC 加间隙锁基本解决幻读。MVCC 实现：每行有隐藏字段 trx_id（最近修改事务）和 roll_pointer（指向 undo log 旧版本）；事务开始时生成 ReadView，记录活跃事务列表，查询时按可见性规则判断当前版本是否可见，不可见就沿 undo log 链找旧版本。可重复读下 ReadView 在事务第一次查询时生成并复用，所以同一事务多次读结果一致；读已提交每次查询生成新 ReadView，所以能读到别人新提交的数据。快照读走 MVCC 不加锁，当前读（SELECT ... FOR UPDATE、UPDATE、DELETE）读最新版本并加锁。",
-      "oralSummary": "隔离级别从低到高是读未提交、读已提交、可重复读、串行化，InnoDB 默认可重复读。MVCC 我理解是每行记着修改它的事务号和指向旧版本的指针，事务拿一个 ReadView 判断哪个版本对自己可见，看不见就顺着 undo log 往回找。可重复读的 ReadView 只生成一次，所以多次读一致；读已提交每次都生成新的。",
+      "prompt": "说说事务、隔离级别与 MVCC。",
+      "referenceAnswer": "核心结论：隔离级别解决的是并发读写的三类问题；MySQL 默认是可重复读，靠 MVCC 加间隙锁实现。\n\nACID：原子性（要么全成功要么全回滚）、一致性（事务前后数据都处于合法状态）、隔离性（并发事务互不干扰）、持久性（提交后不丢失，靠 redo log 保证）。\n\n三类问题：脏读是读到别人还没提交的数据（对方回滚了你读的就是假数据）；不可重复读是同一事务里两次读同一行、结果不一样（中间被别人改了并提交）；幻读是同一事务里两次按范围查询、行数不一样（中间被别人插入或删除了）。区别记住：不可重复读针对「改」，幻读针对「增删」。\n\n四种隔离级别由低到高：读未提交（三类问题全有）< 读已提交（解决脏读，Oracle 的默认）< 可重复读（解决脏读和不可重复读，MySQL 的默认）< 串行化（全解决，但事务排队执行、并发最差）。\n\nMVCC 原理：每行数据有隐藏列（最近修改的事务 id、指向旧版本的回滚指针），每次修改都生成一个新版本，旧版本存在 undo log 里，串成一条版本链。普通 SELECT 查询时生成一个 ReadView（记录当前活跃的事务列表），沿版本链找到对本事务可见的那个版本来读——这就是快照读，不加锁也能读到一致的数据。\n\n当前读与快照读：普通 SELECT 是快照读；SELECT ... FOR UPDATE、UPDATE、DELETE 是当前读，读的是最新版本并加锁。可重复读下幻读的解决：快照读靠 MVCC 天然避免（ReadView 不变，看到的行数不变）；当前读靠 Next-Key Lock（记录锁 + 间隙锁）把查询范围锁住，不让别人往范围里插入。",
+      "oralSummary": "隔离级别解决三类问题：脏读是读到别人没提交的，不可重复读是同一事务两次读同一行结果变了，针对的是改；幻读是两次范围查询行数变了，针对的是增删。级别从低到高是读未提交、读已提交、可重复读、串行化，MySQL 默认可重复读。MVCC 的原理是每行有隐藏列和版本链，旧版本在 undo log 里，普通查询生成一个 ReadView，沿版本链找对本事务可见的版本，这叫快照读，不加锁。带 FOR UPDATE 的是当前读，读最新并加锁；可重复读下当前读靠间隙锁防幻读。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "levels",
-          "description": "列全四种隔离级别及对应问题",
+          "code": "point_1",
+          "description": "ACID 各指什么，脏读、不可重复读、幻读的区别",
           "weight": 2,
-          "ambiguityHint": "顺序或对应问题说错",
-          "followupPrompt": "每个事务隔离级别分别可能出现哪些读问题？"
+          "ambiguityHint": "未说清：ACID 各指什么，脏读、不可重复读、幻读的区别",
+          "followupPrompt": "两个事务先后读写同一行时，哪些读取结果可能违背预期？"
         },
         {
-          "code": "default",
-          "description": "说明 InnoDB 默认可重复读",
-          "weight": 1,
-          "ambiguityHint": "说默认读已提交",
-          "followupPrompt": "InnoDB 默认使用哪个隔离级别？"
-        },
-        {
-          "code": "mvcc_mechanism",
-          "description": "说明 trx_id、roll_pointer、undo log 版本链与 ReadView",
+          "code": "point_2",
+          "description": "四种隔离级别，MySQL 默认可重复读",
           "weight": 3,
-          "ambiguityHint": "只说多版本不说实现",
-          "followupPrompt": "在 MVCC 下，一次查询怎样找到自己可见的数据版本？"
+          "ambiguityHint": "未说清：四种隔离级别，MySQL 默认可重复读",
+          "followupPrompt": "能具体说说四种隔离级别，MySQL 默认可重复读吗？"
         },
         {
-          "code": "readview_timing",
-          "description": "区分可重复读与读已提交的 ReadView 生成时机",
+          "code": "point_3",
+          "description": "MVCC 原理：undo log 版本链 + ReadView",
           "weight": 2,
-          "ambiguityHint": "说不出两者区别",
-          "followupPrompt": "读已提交和可重复读创建 ReadView 的时机有什么不同？"
+          "ambiguityHint": "未说清：MVCC 原理",
+          "followupPrompt": "能具体说说MVCC 原理吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "当前读与快照读的区别，RR 下幻读靠什么解决（间隙锁）",
+          "weight": 1,
+          "ambiguityHint": "未说清：当前读与快照读的区别，RR 下幻读靠什么解决（间隙锁）",
+          "followupPrompt": "能具体说说当前读与快照读的区别，RR 下幻读靠什么解决（间隙锁）吗？"
         }
       ]
     },
     {
-      "code": "REDIS-CONSISTENCY-001",
+      "code": "MYSQL-005",
+      "category": "MySQL",
+      "title": "MySQL 大事务的坑与锁优化",
+      "prompt": "说说MySQL 大事务的坑与锁优化。",
+      "referenceAnswer": "核心结论：事务越长，占着行锁和 undo log 的时间越久，并发越差，出问题回滚越慢，所以优化方向只有一个：让事务短、锁范围小。\n\n要点展开：常见坑是把调第三方接口、发消息、查远程服务写进事务方法里，接口一慢，锁就一直不放。做法：事务里只放必须原子执行的 SQL，非数据库操作移到事务外（或用消息异步），无关查询提前查完再开事务；更新走索引，避免行锁升级成表级影响；能用 MVCC 快照读的场景别加锁。面试时举自己项目的例子最有力：比如预约/下单方法只保留扣减和落库两步，其余通知走 MQ，这就是标准答法。",
+      "oralSummary": "大事务的坑是事务越长，占着行锁和 undo log 的时间越久，并发越差，回滚越慢，还会拖主从延迟。所以优化方向只有一个：让事务短、锁范围小。常见错误是把调第三方接口、发消息、查远程服务写进事务方法，接口一慢锁一直不放。我的做法是事务里只放必须原子执行的 SQL，非数据库操作移到事务外或用消息异步，无关查询提前查完再开事务；更新走索引，避免锁范围扩大；能用 MVCC 快照读的场景别加锁。举自己项目就是下单方法只保留扣减和落库，通知走 MQ。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "大事务为什么危险（锁占用久、undo 膨胀、主从延迟）；事务里不调第三方接口、不做远程调用；怎么缩短事务、缩小锁范围（走索引、用完即提交）；MVCC 怎么减少读写冲突。",
+          "weight": 3,
+          "ambiguityHint": "未说明MySQL 大事务的坑与锁优化中的关键技术要点",
+          "followupPrompt": "一次下单把远程通知也放进事务，通知超时会怎样影响数据库里的其他请求？"
+        }
+      ]
+    },
+    {
+      "code": "REDIS-001",
       "category": "Redis",
       "title": "Redis 缓存与数据库一致性",
-      "prompt": "缓存和数据库怎么保证一致性？为什么推荐先更新数据库再删缓存？",
-      "referenceAnswer": "常用方案是 Cache Aside：读时先查缓存，未命中查数据库并回填缓存；写时先更新数据库，再删除缓存（而不是更新缓存，避免并发写导致旧值覆盖，也避免无效计算）。先删缓存再更新数据库的问题：删完缓存后、数据库更新完成前，另一个读请求会把旧数据重新写回缓存，之后一直是脏数据。先更新数据库再删缓存也有小概率不一致：读请求先查缓存未命中、查到旧数据，此时写请求更新数据库并删缓存，读请求再把旧数据回填。概率低且可用延迟双删、给缓存设过期时间兜底；强一致要求高时用订阅 binlog（Canal）异步删缓存或用消息队列重试删除保证最终一致。实际业务一般接受最终一致，靠过期时间加删除重试兜底。",
-      "oralSummary": "我用的方案是先更新数据库，再删缓存，不直接更新缓存。顺序反过来会有问题：缓存删了但数据库还没更新完，别人读的时候会把旧数据又写回缓存。先更新再删也不是百分百没问题，但概率低很多，再加上缓存过期时间和删除失败重试，基本能保证最终一致。",
+      "prompt": "说说Redis 缓存与数据库一致性。",
+      "referenceAnswer": "核心结论：主流方案是 Cache Aside 模式加「先更新数据库、再删除缓存」；要先想清楚，缓存和数据库做不到强一致，追求的是最终一致。\n\n读流程：先查缓存，命中直接返回；未命中就查数据库，把结果回填缓存并设置过期时间。\n\n写流程：先更新数据库，再删除缓存。下一次读请求未命中时自然会从库里读到新值再回填。\n\n为什么是删而不是更新缓存：一是缓存里的值可能是多表聚合算出来的，更新成本高；二是并发写时更新顺序无法保证，容易把旧值覆盖回去。删除是幂等的，代价只是下一次读多查一次库。\n\n为什么先更库后删缓存：反过来先删缓存的话，删完到更库之间有读请求进来，会把旧值读出来回填进缓存并长期驻留；先更库后删缓存的竞态窗口小得多——要出问题，需要读请求恰好在删缓存之前回填了旧值、且回填动作又晚于删缓存完成，概率极低。\n\n兜底手段：给缓存设过期时间，脏数据最多活一个周期；要求再高一点用延迟双删（更库后删一次，延迟几百毫秒再删一次，清掉窗口期回填的旧值）；或者订阅 binlog（如 Canal）由变更事件驱动删缓存。",
+      "oralSummary": "缓存一致性我用 Cache Aside：读先查缓存，未命中查库回填并设过期；写先更新数据库，再删缓存，下一次读自然拿到新值。为什么删而不是更新缓存？因为缓存值可能是聚合算出来的，更新成本高，并发写还可能把旧值覆盖回去，删除是幂等的。为什么先更库后删？反过来先删的话，删完到更库之间有读进来，会把旧值回填并长期驻留；先更库的竞态窗口小得多。兜底靠过期时间，脏数据最多活一个周期，要求高再加延迟双删。先说清，强一致做不到，追求的是最终一致。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "cache_aside",
-          "description": "说明 Cache Aside 读写流程",
+          "code": "point_1",
+          "description": "主流方案：Cache Aside——读先查缓存，写先更新库再删缓存",
           "weight": 2,
-          "ambiguityHint": "只说删缓存不说读流程",
-          "followupPrompt": "按 Cache Aside 模式，一次读和一次写分别怎样操作缓存和数据库？"
+          "ambiguityHint": "未说清：主流方案",
+          "followupPrompt": "读取一个缓存中不存在的键后，请求会经过哪些环节？"
         },
         {
-          "code": "order_reason",
-          "description": "解释先更新 DB 再删缓存及反序的问题",
+          "code": "point_2",
+          "description": "为什么是删缓存而不是更新缓存",
           "weight": 3,
-          "ambiguityHint": "说不出顺序为什么重要",
-          "followupPrompt": "如果把这两个写操作的顺序调换，并发读可能遇到什么问题？"
+          "ambiguityHint": "未说清：为什么是删缓存而不是更新缓存",
+          "followupPrompt": "能具体说说为什么是删缓存而不是更新缓存吗？"
         },
         {
-          "code": "residual_risk",
-          "description": "指出先更新后删仍有小概率不一致",
-          "weight": 1,
-          "ambiguityHint": "认为该方案强一致",
-          "followupPrompt": "按推荐顺序操作后，在哪种并发时序下仍可能读到旧值？"
+          "code": "point_3",
+          "description": "先删缓存还是先更新库，各自的并发问题",
+          "weight": 2,
+          "ambiguityHint": "未说清：先删缓存还是先更新库，各自的并发问题",
+          "followupPrompt": "能具体说说先删缓存还是先更新库，各自的并发问题吗？"
         },
         {
-          "code": "fallback",
-          "description": "给出过期时间/延迟双删/binlog 订阅等兜底",
+          "code": "point_4",
+          "description": "兜底手段：缓存过期时间、延迟双删、订阅 binlog（了解）",
           "weight": 1,
-          "ambiguityHint": "没有兜底手段",
-          "followupPrompt": "如果更新后缓存里仍有旧数据，你会如何处理？"
+          "ambiguityHint": "未说清：兜底手段",
+          "followupPrompt": "能具体说说兜底手段吗？"
         }
       ]
     },
     {
-      "code": "REDIS-CACHE-001",
+      "code": "REDIS-002",
       "category": "Redis",
       "title": "缓存穿透、击穿、雪崩",
-      "prompt": "缓存穿透、击穿、雪崩分别是什么？各怎么解决？",
-      "referenceAnswer": "缓存穿透：查询一个数据库和缓存都不存在的数据，每次都打到数据库，如恶意查不存在的 id。解决：缓存空值并设短过期、布隆过滤器先拦截不存在的 key、接口参数校验。缓存击穿：某个热点 key 过期的瞬间，大量并发请求同时查数据库。解决：热点 key 不设过期或逻辑过期加异步刷新、互斥锁只让一个线程查库回填、提前预热。缓存雪崩：大量 key 在同一时间集中过期或 Redis 宕机，请求全部打到数据库。解决：过期时间加随机值打散、多级缓存、Redis 高可用集群、限流降级保护数据库。三者区别在触发原因：穿透是数据不存在，击穿是单个热点 key 过期，雪崩是大批 key 同时失效。",
-      "oralSummary": "我这样区分：穿透是查根本不存在的数据，每次都穿到数据库，靠缓存空值和布隆过滤器挡；击穿是热点 key 过期那一瞬间并发全打到库上，靠互斥锁或逻辑过期；雪崩是一大批 key 同时过期，靠过期时间加随机数打散，再加限流降级兜底。",
+      "prompt": "说说缓存穿透、击穿、雪崩。",
+      "referenceAnswer": "核心结论：三者都是缓存没挡住、流量打到数据库，区别在于 key 是否存在、是否热点、是否成片。\n\n穿透：查的是根本不存在的数据（比如恶意请求 id = -1），缓存永远不会命中，每次都打到数据库。解决：把空结果也缓存起来（设一个较短的过期时间）；在缓存前加布隆过滤器，拦截「一定不存在」的 key；接口层先做参数合法性校验。\n\n击穿：单个热点 key 过期的瞬间，大量并发请求同时发现未命中，一起回源查库重建缓存。解决：互斥锁——只放一个线程去查库回填，其他线程等待后重试；或逻辑过期——value 里存一个逻辑过期时间，过期后由后台线程异步重建，请求先用旧值顶着。\n\n雪崩：大量 key 在同一时间集中过期，或者 Redis 整体宕机，流量成片压到数据库。解决：过期时间加随机抖动，别让它们同一秒死；Redis 做高可用（哨兵/集群）；多级缓存（本地缓存 + Redis）；再加限流降级兜底。\n\n一句话区分：穿透是查不存在的，击穿是一个热点 key 失效，雪崩是一大片 key 同时失效。",
+      "oralSummary": "这三个我一句话区分：穿透是查不存在的，击穿是一个热点 key 失效，雪崩是一大片 key 同时失效。穿透比如恶意请求 id 等于负一，每次都打到库，解决是缓存空值、加布隆过滤器、接口先校验参数。击穿是热点 key 过期瞬间大量请求一起回源，解决是互斥锁只放一个线程重建，或者逻辑过期先用旧值顶着、后台异步重建。雪崩是大量 key 同一秒过期或 Redis 宕机，解决是过期时间加随机抖动、Redis 做高可用、再加限流降级兜底。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "penetration",
-          "description": "定义穿透并给出空值缓存/布隆过滤器方案",
+          "code": "point_1",
+          "description": "穿透：查不存在的数据 → 布隆过滤器、缓存空值",
           "weight": 2,
-          "ambiguityHint": "与击穿混淆",
-          "followupPrompt": "缓存穿透是怎么发生的，怎样拦截这类请求？"
+          "ambiguityHint": "未说清：穿透",
+          "followupPrompt": "大量请求查一个从未存在过的键，会给数据库造成什么影响？"
         },
         {
-          "code": "breakdown",
-          "description": "定义击穿并给出互斥锁/逻辑过期方案",
-          "weight": 2,
-          "ambiguityHint": "与雪崩混淆",
-          "followupPrompt": "缓存击穿时，怎样避免并发请求全部打到数据库？"
+          "code": "point_2",
+          "description": "击穿：热点 key 过期瞬间大量请求 → 互斥锁、逻辑过期",
+          "weight": 3,
+          "ambiguityHint": "未说清：击穿",
+          "followupPrompt": "能具体说说击穿吗？"
         },
         {
-          "code": "avalanche",
-          "description": "定义雪崩并给出随机过期/高可用/限流方案",
+          "code": "point_3",
+          "description": "雪崩：大量 key 同时过期或 Redis 宕机 → 过期时间加随机、多级缓存",
           "weight": 2,
-          "ambiguityHint": "方案与场景对不上",
-          "followupPrompt": "缓存雪崩的触发条件和应对办法是什么？"
+          "ambiguityHint": "未说清：雪崩",
+          "followupPrompt": "能具体说说雪崩吗？"
         },
         {
-          "code": "distinction",
-          "description": "能一句话区分三者触发原因",
+          "code": "point_4",
+          "description": "三者区别一句话能说清",
           "weight": 1,
-          "ambiguityHint": "三者定义互相串",
-          "followupPrompt": "能用一句话区分这三种问题各自的触发原因吗？"
+          "ambiguityHint": "未说清：三者区别一句话能说清",
+          "followupPrompt": "能具体说说三者区别一句话能说清吗？"
         }
       ]
     },
     {
-      "code": "SPRING-TXN-001",
-      "category": "Spring",
-      "title": "@Transactional 失效场景",
-      "prompt": "@Transactional 在哪些情况下会失效？为什么？",
-      "referenceAnswer": "常见失效场景：1）同类内部方法自调用，绕过代理对象，注解不生效；2）方法不是 public，Spring AOP 代理默认只拦截 public 方法；3）异常被 try-catch 吞掉没有抛出，事务感知不到；4）抛出的是受检异常，默认只回滚 RuntimeException 和 Error，需要 rollbackFor 指定；5）类或方法用 final 修饰，CGLIB 无法代理；6）数据库引擎不支持事务如 MyISAM；7）事务方法在新线程中执行，事务上下文不跨线程传播。根本原因大多是 Spring 事务基于 AOP 代理，只有通过代理对象调用、且异常正确抛出的 public 方法才会被事务拦截器处理。",
-      "oralSummary": "我记的失效场景主要有：同类自调用绕过代理、方法不是 public、异常被 catch 吞掉、抛受检异常默认不回滚，还有 final 方法代理不了。根本原因是事务靠 AOP 代理，只有走代理调用、异常抛出来，拦截器才管得到。",
+      "code": "REDIS-003",
+      "category": "Redis",
+      "title": "Redis 数据结构与使用场景",
+      "prompt": "说说Redis 数据结构与使用场景。",
+      "referenceAnswer": "核心结论：五大基础类型各有典型场景，面试重点是 String、Hash、ZSet 的用途，再加「为什么快」和持久化取舍。\n\nString：最基础，缓存对象（序列化成 JSON 存）、计数器（INCR 做点赞数、库存计数）、分布式锁的载体。\n\nHash：存一个对象的多个字段，比如用户信息，可以按字段单独读写，比把整个 JSON 取出来改再存回去更灵活。\n\nList：双向链表，可以做简单消息队列（LPUSH 入队、BRPOP 阻塞出队）、最新动态列表（只保留最近 N 条）。\n\nSet：无序且元素唯一，做共同好友（集合交集）、抽奖（随机抽元素）、点赞去重。\n\nZSet：在 Set 基础上每个元素带一个分数并按分数排序，做排行榜（按分数取 TopN）、延迟队列（分数存到期时间戳，轮询取已到期的）。\n\n为什么快：数据全在内存里；命令执行是单线程的，没有锁竞争和线程切换开销；用 IO 多路复用（epoll）一个线程处理大量连接；底层数据结构本身高效（跳表、压缩列表等）。\n\n持久化：RDB 是定时把内存快照存成文件，恢复快，但宕机可能丢最近一段数据；AOF 是把每条写命令追加记日志，数据更完整，但文件大、恢复慢。生产上常用两者结合（4.0 后的混合持久化）。",
+      "oralSummary": "五大类型我按场景记：String 最基础，缓存对象、计数器、分布式锁都用它；Hash 存对象的多个字段，能按字段单独读写；List 是双向链表，做简单消息队列和最新动态；Set 无序唯一，做共同好友、抽奖、点赞去重；ZSet 每个元素带分数并排序，做排行榜和延迟队列，延迟队列就是分数存到期时间、轮询取到期的。Redis 快是因为数据在内存、命令单线程没锁竞争、用 IO 多路复用一个线程管大量连接。持久化上 RDB 是定时快照、恢复快但可能丢一段，AOF 记命令日志、更完整但恢复慢，生产常用混合持久化。",
       "visibility": "public",
       "ownerEmail": null,
       "criteria": [
         {
-          "code": "self_invocation",
-          "description": "说明同类自调用绕过代理导致失效",
-          "weight": 3,
-          "ambiguityHint": "不知道自调用问题",
-          "followupPrompt": "同一个类里的方法互相调用时，事务拦截会怎样？"
-        },
-        {
-          "code": "visibility_final",
-          "description": "说明非 public/final 方法失效",
-          "weight": 1,
-          "ambiguityHint": "漏掉可见性要求",
-          "followupPrompt": "方法的可见性或修饰符会怎样影响事务代理？"
-        },
-        {
-          "code": "exception_rules",
-          "description": "说明异常被吞与受检异常默认不回滚、rollbackFor",
+          "code": "point_1",
+          "description": "String、Hash、List、Set、ZSet 各适合什么场景",
           "weight": 2,
-          "ambiguityHint": "以为所有异常都回滚",
-          "followupPrompt": "方法处理或抛出异常的方式会怎样影响事务回滚？"
+          "ambiguityHint": "未说清：String、Hash、List、Set、ZSet 各适合什么场景",
+          "followupPrompt": "你会给实时排行榜选择哪种 Redis 数据结构，为什么？"
         },
         {
-          "code": "root_cause",
-          "description": "归因到 AOP 代理机制",
+          "code": "point_2",
+          "description": "ZSet 做排行榜、延迟队列的原理",
+          "weight": 3,
+          "ambiguityHint": "未说清：ZSet 做排行榜、延迟队列的原理",
+          "followupPrompt": "能具体说说ZSet 做排行榜、延迟队列的原理吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "为什么 Redis 快：内存、单线程 IO 多路复用",
+          "weight": 2,
+          "ambiguityHint": "未说清：为什么 Redis 快",
+          "followupPrompt": "能具体说说为什么 Redis 快吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "持久化 RDB 与 AOF 的区别与取舍",
           "weight": 1,
-          "ambiguityHint": "只背场景说不出原理",
-          "followupPrompt": "从 Spring 实现声明式事务的机制看，这些失效场景有什么共同原因？"
+          "ambiguityHint": "未说清：持久化 RDB 与 AOF 的区别与取舍",
+          "followupPrompt": "能具体说说持久化 RDB 与 AOF 的区别与取舍吗？"
+        }
+      ]
+    },
+    {
+      "code": "REDIS-004",
+      "category": "Redis",
+      "title": "Redis 分布式锁",
+      "prompt": "说说Redis 分布式锁。",
+      "referenceAnswer": "核心结论：加锁用 SET key 唯一值 NX EX 一条命令完成；解锁必须先校验 value 是不是自己的、并用 Lua 脚本保证校验和删除的原子性；业务执行超时靠 Redisson 的看门狗自动续期。\n\n加锁：执行 SET lockKey 一个随机 UUID NX EX 30。NX 保证只有一个线程能设置成功（拿到锁），EX 30 给锁设 30 秒过期，防止持锁进程挂掉后锁永远不释放。必须是一条命令——先 SETNX 再单独 EXPIRE 不是原子的，中间宕机就成死锁。\n\n解锁为什么校验 value：假设 A 的锁已过期自动释放，B 拿到了同一把锁，这时 A 的业务才执行完来解锁，如果不校验就会把 B 的锁删掉。所以先比对 value 是不是自己加锁时写的那个 UUID，是才删除；而且「比对 + 删除」两步之间也可能被插入其他操作，所以用一段 Lua 脚本一次完成，保证原子。\n\n锁续期：业务执行时间超过过期时间，锁会提前被释放、别人就能进来。Redisson 的看门狗机制在持锁期间每 10 秒检查一次、把锁续到 30 秒，直到业务结束或进程挂掉才停。\n\n可重入：Redisson 用 Hash 存「线程标识 → 重入次数」，同一线程重复加锁计数加一，释放减一，减到 0 才真正删锁，思路和 ReentrantLock 一样。\n\n边界：Redis 主从切换时锁有可能丢失（RedLock 试图解决，但争议较大）；一般项目用 Redisson 的默认锁就够了，面试答到看门狗这一层就行。",
+      "oralSummary": "分布式锁我这样实现：加锁用一条 SET 命令，带唯一值、NX 和过期时间，一次完成。NX 保证只有一个线程成功，过期防止持锁进程挂了锁永远不释放，必须是一条命令，先设值再单独设过期不是原子的。解锁要先校验 value 是不是自己写的那个，因为锁可能已过期被别人拿到，不校验会删掉别人的锁；校验加删除要用 Lua 脚本保证原子。业务执行超过过期时间，靠 Redisson 的看门狗每 10 秒续期。可重入是 Hash 里存线程标识和重入次数。主从切换锁可能丢，一般项目用 Redisson 默认锁就够。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "SET NX EX 一条命令完成加锁与过期",
+          "weight": 2,
+          "ambiguityHint": "未说清：SET NX EX 一条命令完成加锁与过期",
+          "followupPrompt": "获取 Redis 锁后进程立刻崩溃，怎样避免其他请求一直等待？"
+        },
+        {
+          "code": "point_2",
+          "description": "释放锁为什么要校验 value、用 Lua 保证原子性",
+          "weight": 3,
+          "ambiguityHint": "未说清：释放锁为什么要校验 value、用 Lua 保证原子性",
+          "followupPrompt": "能具体说说释放锁为什么要校验 value、用 Lua 保证原子性吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "锁过期但业务没执行完怎么办：看门狗续期（Redisson）",
+          "weight": 2,
+          "ambiguityHint": "未说清：锁过期但业务没执行完怎么办",
+          "followupPrompt": "能具体说说锁过期但业务没执行完怎么办吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "Redisson 的可重入锁大致原理",
+          "weight": 1,
+          "ambiguityHint": "未说清：Redisson 的可重入锁大致原理",
+          "followupPrompt": "能具体说说Redisson 的可重入锁大致原理吗？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-001",
+      "category": "Spring",
+      "title": "SpringBoot 核心与自动配置",
+      "prompt": "说说SpringBoot 核心与自动配置。",
+      "referenceAnswer": "核心结论：SpringBoot 用「约定大于配置 + 起步依赖 + 自动配置」消掉了 Spring 时代的大量样板配置，让一个 Web 应用开箱即用地跑起来。\n\n解决的痛点：传统 Spring 要写大量 XML 或 Java 配置，还要自己对齐每个组件的版本兼容性。起步依赖（如 spring-boot-starter-web）一次性把需要的库和兼容版本都带齐，引一个依赖就能开工。\n\n自动配置原理：启动类上的 @SpringBootApplication 里包含 @EnableAutoConfiguration，它通过 @Import 导入一个选择器，读取所有 jar 包中 META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports 文件里声明的自动配置类（2.7 之前是 spring.factories），再用 @ConditionalOnClass、@ConditionalOnMissingBean 等条件注解按需生效——举例：classpath 里有 DataSource 相关的类、且容器里还没有数据源 Bean 时，才自动帮你配数据源。你自己定义了同类型 Bean，自动配置就自动让位。\n\n启动流程大致：SpringApplication.run() 创建并刷新容器、根据 classpath 判断 Web 环境类型、内嵌 Tomcat 在容器刷新阶段创建并启动、最后执行 CommandLineRunner / ApplicationRunner 回调。\n\n配置覆盖顺序（从高到低有个印象即可）：命令行参数 > 环境变量 > 外部配置文件 > jar 内部的 application.yml；项目里常用 @ConfigurationProperties 把一组配置绑定成对象。",
+      "oralSummary": "SpringBoot 解决的是 Spring 样板配置太多的问题，靠约定大于配置、起步依赖和自动配置。起步依赖引一个就把需要的库和兼容版本带齐。自动配置的原理是，启动类上的注解包含 EnableAutoConfiguration，它读取各 jar 包里声明的自动配置类清单，再用条件注解按需生效，比如类路径里有数据源相关的类、容器里还没有数据源 Bean，才帮我配；我自己定义了同类型 Bean，自动配置就让位。启动流程大致是创建刷新容器、判断 Web 环境、内嵌 Tomcat 在刷新阶段启动。配置覆盖顺序命令行最高，jar 里的 yml 最低。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "SpringBoot 解决了 Spring 的什么痛点：约定大于配置、起步依赖",
+          "weight": 2,
+          "ambiguityHint": "未说清：SpringBoot 解决了 Spring 的什么痛点：约定大于配置、起步依赖",
+          "followupPrompt": "引入一个 starter 后，哪些过去需要手工完成的配置会发生变化？"
+        },
+        {
+          "code": "point_2",
+          "description": "自动配置原理：@EnableAutoConfiguration、条件注解、spring.factories / AutoConfiguration.imports",
+          "weight": 3,
+          "ambiguityHint": "未说清：自动配置原理",
+          "followupPrompt": "能具体说说自动配置原理吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "启动流程大致步骤，内嵌 Tomcat 在哪一步启动",
+          "weight": 2,
+          "ambiguityHint": "未说清：启动流程大致步骤，内嵌 Tomcat 在哪一步启动",
+          "followupPrompt": "能具体说说启动流程大致步骤，内嵌 Tomcat 在哪一步启动吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "常用配置文件：application.yml 的层级与覆盖顺序",
+          "weight": 1,
+          "ambiguityHint": "未说清：常用配置文件",
+          "followupPrompt": "能具体说说常用配置文件吗？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-002",
+      "category": "Spring",
+      "title": "Spring 常用注解",
+      "prompt": "说说Spring 常用注解。",
+      "referenceAnswer": "核心结论：分三组记——组件注册、依赖注入、Web 与事务。\n\n组件注册：@Component 是通用组件注解；@Service（业务层）、@Repository（数据层，额外带持久层异常转换）、@Controller / @RestController（Web 层，后者等于 @Controller 加 @ResponseBody，返回值直接写响应体）都是它的特化，本质都是把类交给容器管理，区别主要是语义分工。\n\n依赖注入：@Autowired 是 Spring 自带的，默认按类型注入，类型有多个时再按字段名或配合 @Qualifier 区分；@Resource 是 JSR-250 规范的，默认按名称注入。更推荐构造器注入：依赖可以用 final 修饰、对象创建出来就是完整的、单元测试时不用起容器就能传 mock、循环依赖会在启动时直接暴露，而不是运行时才炸。\n\nWeb 注解：@RequestMapping 及其变体 @GetMapping、@PostMapping 等负责定路由；参数上，@RequestParam 取 URL 查询参数，@PathVariable 取路径里的变量（如 /user/{id}），@RequestBody 把 JSON 请求体反序列化成对象——这三个最容易被追问区别。\n\n事务：@Transactional 标在类或方法上开启事务；默认传播行为 REQUIRED 的意思是：当前已有事务就加入它，没有就新建一个。标在实现类的方法上最稳妥（为什么标接口上可能失效，见 @Transactional 失效那道题）。",
+      "oralSummary": "常用注解我分三组记。组件注册：Component 是通用的，Service、Repository、Controller 是它的特化，本质都是交给容器管理，区别在语义分工，RestController 等于 Controller 加 ResponseBody。依赖注入：Autowired 按类型，Resource 按名称优先；我推荐构造器注入，依赖能用 final、创建即完整、测试不用起容器。Web 注解里 RequestParam 取查询参数、PathVariable 取路径变量、RequestBody 把 JSON 转对象。Transactional 默认已有事务就加入、没有就新建。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "@Component / @Service / @Repository / @Controller 的分工",
+          "weight": 2,
+          "ambiguityHint": "未说清：@Component / @Service / @Repository / @Controller 的分工",
+          "followupPrompt": "控制器、业务服务和数据访问类分别用哪些注解交给容器管理？"
+        },
+        {
+          "code": "point_2",
+          "description": "@Autowired 与 @Resource 的区别，构造器注入为什么更推荐",
+          "weight": 3,
+          "ambiguityHint": "未说清：@Autowired 与 @Resource 的区别，构造器注入为什么更推荐",
+          "followupPrompt": "能具体说说@Autowired 与 @Resource 的区别，构造器注入为什么更推荐吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "@RequestMapping 家族与 @RequestBody / @RequestParam 的区别",
+          "weight": 2,
+          "ambiguityHint": "未说清：@RequestMapping 家族与 @RequestBody / @RequestParam 的区别",
+          "followupPrompt": "能具体说说@RequestMapping 家族与 @RequestBody / @RequestParam 的区别吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "@Transactional 标注位置与传播行为（至少懂 REQUIRED）",
+          "weight": 1,
+          "ambiguityHint": "未说清：@Transactional 标注位置与传播行为（至少懂 REQUIRED）",
+          "followupPrompt": "能具体说说@Transactional 标注位置与传播行为（至少懂 REQUIRED）吗？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-003",
+      "category": "Spring",
+      "title": "IOC 与 AOP",
+      "prompt": "说说IOC 与 AOP。",
+      "referenceAnswer": "核心结论：IOC 把对象的创建和组装交给容器，解决依赖耦合；AOP 把日志、事务这类横切逻辑从业务代码里抽出来，用动态代理在运行时织入。\n\nIOC/DI：没有 IOC 时，对象要用哪个依赖就自己 new 一个，换实现要改代码、还难做单元测试。有了 IOC，对象只声明「我需要什么」，容器负责创建、注入、管理生命周期，这叫控制反转；把依赖传进来的动作叫依赖注入（构造器、setter、字段三种方式）。\n\nBean 生命周期（简化版）：实例化 → 属性填充（依赖注入）→ 各种 Aware 回调 → BeanPostProcessor 前置处理 → 初始化方法（@PostConstruct 等）→ BeanPostProcessor 后置处理（AOP 代理通常在这一步生成）→ 投入使用 → 容器关闭时销毁。\n\n作用域：默认 singleton，整个容器只有一份；prototype 每次获取都新建一个。Web 环境还有 request、session 作用域，了解即可。\n\nAOP 术语：切面（Aspect）是装横切逻辑的类；连接点是程序里可以被拦截的位置（Spring 里就是方法）；切点是用表达式从连接点里圈出要拦截的那批；通知是拦截后要执行的动作，分前置、后置、返回后、异常后、环绕五种。\n\n代理的选择：目标类实现了接口，默认用 JDK 动态代理（生成的代理类实现同样的接口）；没有实现接口就用 CGLIB（生成目标类的子类）。Spring Boot 2 之后默认更倾向 CGLIB。事务、@Async 这些功能本质都是 AOP 代理实现的——这也是它们会「失效」的原因，见事务失效那道题。",
+      "oralSummary": "IOC 是把对象的创建和组装交给容器，对象只声明需要什么，不用自己 new，换实现不用改代码，也好做单元测试；把依赖传进来叫依赖注入。Bean 生命周期主线是实例化、属性填充、Aware 回调、后置处理器前置、初始化、后置处理，AOP 代理通常在后置这一步生成，然后投入使用、关闭时销毁。作用域默认单例全容器一份，原型每次新建。AOP 把日志事务这类横切逻辑抽出来，靠动态代理织入：实现了接口用 JDK 代理，没实现用 CGLIB 生成子类。事务和异步本质都是代理，这也是它们会失效的原因。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "IOC/DI 是什么，解决了什么耦合问题",
+          "weight": 2,
+          "ambiguityHint": "未说清：IOC/DI 是什么，解决了什么耦合问题",
+          "followupPrompt": "一个服务依赖的对象由谁创建、由谁组装，会怎样影响耦合？"
+        },
+        {
+          "code": "point_2",
+          "description": "Bean 的生命周期大致阶段与作用域（singleton / prototype）",
+          "weight": 3,
+          "ambiguityHint": "未说清：Bean 的生命周期大致阶段与作用域（singleton / prototype）",
+          "followupPrompt": "能具体说说Bean 的生命周期大致阶段与作用域（singleton / prototype）吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "AOP 术语：切面、切点、通知类型",
+          "weight": 2,
+          "ambiguityHint": "未说清：AOP 术语",
+          "followupPrompt": "能具体说说AOP 术语吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "AOP 底层：JDK 动态代理与 CGLIB 的区别和选择",
+          "weight": 1,
+          "ambiguityHint": "未说清：AOP 底层",
+          "followupPrompt": "能具体说说AOP 底层吗？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-004",
+      "category": "Spring",
+      "title": "@Transactional 失效场景",
+      "prompt": "说说@Transactional 失效场景。",
+      "referenceAnswer": "核心结论：事务是靠 AOP 代理实现的——只要调用绕过了代理，或者异常没有被代理感知到，事务就不生效。面试把下面几种说全就很稳。\n\n自调用：同一个类里 A 方法调用 B 方法（B 上标了 @Transactional），这次调用走的是原始对象 this，而不是代理对象，所以事务不会开启。解决办法：把 B 拆到另一个 Bean 里，或者注入自己、通过代理对象来调用。\n\n异常被吞：方法里 try-catch 把异常 catch 住不往外抛，代理以为执行一切正常，就会提交事务。需要在 catch 里手动标记回滚，或者把异常继续抛出去。\n\n异常类型不对：默认只对 RuntimeException 和 Error 回滚；抛受检异常（比如 IOException）默认不回滚，要在注解上加 rollbackFor = Exception.class。\n\n其他：方法不是 public，代理拦截不到；类根本没被 Spring 管理（自己 new 出来的对象），当然没有事务；类或方法是 final 时 CGLIB 无法生成代理子类；另外事务绑定在当前线程的连接上，新开线程里执行的操作不在这个事务里。\n\n验证方法：打开 Spring 的事务日志，看方法执行时有没有开启和提交事务的记录；或者故意在方法末尾抛一个运行时异常，看前面写的数据有没有被回滚。",
+      "oralSummary": "事务失效我先讲原理：事务靠 AOP 代理，调用绕过代理、或者异常没被代理感知到，就不生效。最常见的是自调用，同类里 A 方法调标了事务的 B 方法，走的是原始对象不是代理，事务不开，解决是拆到另一个 Bean 或注入自己。第二，异常被 catch 吞掉不往外抛，代理以为正常就提交了。第三，默认只对运行时异常和 Error 回滚，受检异常要加 rollbackFor。还有方法不是 public、类没被 Spring 管理、final 类无法代理、新开线程不在事务里。验证就看事务日志，或者故意抛异常看数据回不回滚。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "同类内部方法自调用为什么失效（没走代理）",
+          "weight": 2,
+          "ambiguityHint": "未说清：同类内部方法自调用为什么失效（没走代理）",
+          "followupPrompt": "同一个类的两个方法互相调用时，事务拦截器能看到哪次调用？"
+        },
+        {
+          "code": "point_2",
+          "description": "异常被 catch 吞掉、抛出受检异常默认不回滚",
+          "weight": 3,
+          "ambiguityHint": "未说清：异常被 catch 吞掉、抛出受检异常默认不回滚",
+          "followupPrompt": "能具体说说异常被 catch 吞掉、抛出受检异常默认不回滚吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "方法不是 public、类没有被 Spring 管理",
+          "weight": 2,
+          "ambiguityHint": "未说清：方法不是 public、类没有被 Spring 管理",
+          "followupPrompt": "能具体说说方法不是 public、类没有被 Spring 管理吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "怎么验证事务真的生效：看日志或故意抛异常测试",
+          "weight": 1,
+          "ambiguityHint": "未说清：怎么验证事务真的生效",
+          "followupPrompt": "能具体说说怎么验证事务真的生效吗？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-005",
+      "category": "Spring",
+      "title": "MyBatis 映射与传参方式",
+      "prompt": "说说MyBatis 映射与传参方式。",
+      "referenceAnswer": "核心结论：MyBatis 里 Mapper 接口的方法和 SQL 通过「namespace + 语句 id」绑定；传参用 #{} 走预编译占位（防 SQL 注入），结果靠 resultMap 做列名到属性的映射。\n\n映射方式两种：XML 里写 <select id=\"...\" resultMap=\"...\">，namespace 必须是 Mapper 接口的全限定名，id 是方法名；或者直接在接口方法上用 @Select 等注解写 SQL。小项目注解方便，大 SQL、动态 SQL 用 XML 更清晰。\n\n传参方式：单个简单参数，SQL 里用任意名字引用（习惯写 value）；多个参数必须加 @Param(\"名\") 指定名字，SQL 里按名取，或者把参数封成一个对象/Map 按属性/键取。\n\n#{} 与 ${} 的区别（必问）：#{} 生成的是预编译的 ? 占位符，参数以设值方式传入，能防 SQL 注入，是默认选择；${} 是把参数值直接字符串拼进 SQL，有注入风险，只在拼表名、列名、ORDER BY 字段这种占位符做不到的位置才用，且值必须来自白名单。\n\nresultMap：当列名和 Java 属性名对不上（下划线转驼峰没开、或字段名不同）时手动配置映射；association 处理一对一关联，collection 处理一对多关联（比如查订单带订单明细）。\n\n动态 SQL 顺带记：<if> 做条件拼接、<foreach> 做 in 批量查询、<where>/<set> 自动处理多余的 AND 和逗号。",
+      "oralSummary": "MyBatis 里 Mapper 接口和 SQL 靠 namespace 加语句 id 绑定，namespace 是接口全限定名，id 是方法名。传参最关键的是井号大括号和美元大括号的区别：井号走预编译占位符，参数以设值方式传入，能防 SQL 注入，是默认选择；美元是直接字符串拼接，有注入风险，只在拼表名、列名、排序字段时才用，值必须来自白名单。多参数要加 @Param 指定名字，或者封成对象按属性取。列名和属性名对不上时用 resultMap 手动映射，一对一用 association、一对多用 collection。动态 SQL 常用 if、where、foreach。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "resultMap 如何做表字段与实体属性映射；#{} 与 ${} 的区别（预编译防注入 vs 直接拼接）；多参数传参方式（@Param、Map、对象）；动态 SQL 常用标签（if/where/foreach）；一级/二级缓存。",
+          "weight": 3,
+          "ambiguityHint": "未说明MyBatis 映射与传参方式中的关键技术要点",
+          "followupPrompt": "Mapper 方法有多个入参时，XML 里的参数名是怎样和它们对应的？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-006",
+      "category": "Spring",
+      "title": "Bean 的生命周期",
+      "prompt": "说说Bean 的生命周期。",
+      "referenceAnswer": "核心结论：Bean 的生命周期就是它从被容器创建到销毁的全过程，完整版一共十步左右，面试答出主线即可。\n\n主线流程：容器根据 Bean 定义实例化对象（构造方法）→ 属性填充（依赖注入）→ 调用各种 Aware 回调（把容器自身的信息如 Bean 名称、容器对象传给 Bean）→ BeanPostProcessor 的前置处理 → 初始化方法（@PostConstruct、InitializingBean 的 afterPropertiesSet、xml/注解里指定的 init-method，三个按这个顺序执行）→ BeanPostProcessor 的后置处理（AOP 代理就是在这一步生成的，容器里放的其实是代理对象）→ Bean 投入使用 → 容器关闭时执行销毁方法（@PreDestroy、DisposableBean 的 destroy、指定的 destroy-method）。\n\n可以补一句的进阶点：循环依赖就是在「实例化之后、属性填充阶段」靠三级缓存提前暴露半成品 Bean 解决的，所以构造器注入的循环依赖解决不了——因为对象还没实例化出来。\n\n和「Bean 的生命周期」一起常被追问的还有作用域：默认 singleton 全容器一份，prototype 每次获取都新建。",
+      "oralSummary": "Bean 生命周期我按主线答：容器先实例化对象，然后属性填充做依赖注入，接着 Aware 回调把容器信息传给 Bean，再 BeanPostProcessor 前置处理，然后初始化方法，按 @PostConstruct、afterPropertiesSet、init-method 的顺序执行，再后置处理，AOP 代理就是这一步生成的，容器里放的其实是代理对象。之后投入使用，容器关闭时执行销毁方法。顺带说循环依赖：它是在实例化之后、属性填充阶段靠三级缓存提前暴露半成品解决的，所以构造器注入的循环依赖解决不了，因为对象还没实例化出来。作用域默认单例，原型每次新建。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "实例化 → 属性赋值（依赖注入）→ Aware 回调 → BeanPostProcessor 前置处理 → 初始化（@PostConstruct / afterPropertiesSet / init-method）→ BeanPostProcessor 后置处理（如 AOP 代理）→ 使用 → 销毁（@PreDestroy / destroy-method）。能顺带说清三级缓存解决循环依赖更好。",
+          "weight": 3,
+          "ambiguityHint": "未说明Bean 的生命周期中的关键技术要点",
+          "followupPrompt": "从构造方法刚执行完到其他对象能够使用这个 Bean，中间还会发生什么？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-007",
+      "category": "Spring",
+      "title": "为什么推荐构造器注入",
+      "prompt": "说说为什么推荐构造器注入。",
+      "referenceAnswer": "核心结论：Spring 官方推荐构造器注入，因为依赖在对象创建那一刻就完整且不可变，缺依赖直接启动失败，而不是运行到一半才 NPE。\n\n要点展开：字段注入 @Autowired 写起来最省事，但依赖被藏起来、脱离 Spring 容器就没法单元测试、字段还能被随意改。构造器注入的四个好处：依赖完整（final 修饰）、不可变所以线程安全、初始化顺序有保证、测试时直接 new 并传 mock。只有一个构造器时 @Autowired 可以省略。追问准备：同类型多个 Bean 时按类型注入会冲突，用 @Qualifier 指定名字或 @Primary 设默认；@Resource 是按名称优先，这是它和 @Autowired 的经典区别题。",
+      "oralSummary": "Spring 官方推荐构造器注入，因为依赖在对象创建那一刻就完整且不可变，缺依赖直接启动失败，而不是运行到一半才空指针。字段注入写起来省事，但依赖被藏起来、脱离容器没法单元测试、字段还能被随意改。构造器注入四个好处：依赖完整能用 final、不可变所以线程安全、初始化顺序有保证、测试时直接 new 并传 mock。只有一个构造器时注解可以省略。同类型多个 Bean 按类型注入会冲突，用 Qualifier 指定名字或 Primary 设默认；Resource 是按名称优先，这是它和 Autowired 的经典区别。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "三种注入方式（构造器/Setter/字段）；字段注入的问题（隐藏依赖、难测试、可能 NPE、违背不可变）；构造器注入的好处；多个同类型 Bean 用 @Qualifier / @Primary 解决。",
+          "weight": 3,
+          "ambiguityHint": "未说明为什么推荐构造器注入中的关键技术要点",
+          "followupPrompt": "如果一个依赖在对象创建时就不可缺少，怎样让创建方立即发现遗漏？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-008",
+      "category": "Spring",
+      "title": "Spring MVC 请求处理流程",
+      "prompt": "说说Spring MVC 请求处理流程。",
+      "referenceAnswer": "核心结论：Spring MVC 的中枢是 DispatcherServlet，所有请求先过它，再分发到具体的 Controller，前后端分离项目里返回 JSON 就结束，不走页面渲染。\n\n要点展开：流程五步：请求到达 DispatcherServlet → HandlerMapping 根据路径找到处理器和拦截器链 → HandlerAdapter 适配并调用 Controller 方法（参数绑定、@RequestParam/@RequestBody 在这一步）→ 方法返回后，若是 @RestController 就由 HttpMessageConverter 直接序列化成 JSON 写回；若是传统 @Controller 返回视图名，再经 ViewResolver 解析成页面。面试常连带问拦截器和过滤器的区别，顺带准备：过滤器是 Servlet 层、拦截器是 Spring MVC 层，能拿得到 Handler 信息。把这条链说顺，MVC 这题就满了。",
+      "oralSummary": "Spring MVC 的中枢是 DispatcherServlet，所有请求先过它，再分发到具体 Controller。流程是请求到 DispatcherServlet，HandlerMapping 找处理器和拦截器链，HandlerAdapter 调用 Controller 并完成参数绑定；RestController 由消息转换器直接转 JSON 写回，传统 Controller 返回视图名再渲染页面。前后端分离返回 JSON 就结束。拦截器和过滤器的区别是：过滤器在 Servlet 层，拦截器在 MVC 层，能拿到 Handler 信息。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "请求先到 DispatcherServlet，再经 HandlerMapping 找处理器、HandlerAdapter 调用 Controller，执行业务后返回 ModelAndView / JSON，视图解析或消息转换后响应；前后端分离下 @RestController 直接走 HttpMessageConverter 转 JSON，没有视图解析这步。",
+          "weight": 3,
+          "ambiguityHint": "未说明Spring MVC 请求处理流程中的关键技术要点",
+          "followupPrompt": "一次浏览器请求进入 Spring MVC 后，谁来确定要调用的控制器方法？"
+        }
+      ]
+    },
+    {
+      "code": "SPRING-009",
+      "category": "Spring",
+      "title": "Spring Boot 自动配置原理",
+      "prompt": "说说Spring Boot 自动配置原理。",
+      "referenceAnswer": "核心结论：自动配置就是 Spring Boot 按你引入了什么依赖、写了什么配置，自动帮你把常用 Bean 配好；你自己配了的，它就不插手。\n\n要点展开：入口是 @EnableAutoConfiguration，它去加载所有自动配置类（2.x 写在 spring.factories，3.x 写在 AutoConfiguration.imports），每个配置类上都有一堆 @Conditional 条件：类路径有这个类、容器里还没有这个 Bean、配置开关打开，全部满足才生效。最典型的是 @ConditionalOnMissingBean——用户自定义优先，这是自动配置不捣乱的关键。@SpringBootApplication 本身是三合一注解，顺带把组件扫描也做了，默认扫启动类所在包及子包，这就是为什么启动类要放在最外层。答到条件装配这一层，中小厂的 Boot 原理题就够了。",
+      "oralSummary": "自动配置就是 Spring Boot 按我引入了什么依赖、写了什么配置，自动帮我把常用 Bean 配好；我自己配了的，它就不插手。入口是 EnableAutoConfiguration，它加载所有自动配置类，2.x 写在 spring.factories，3.x 写在 AutoConfiguration.imports，每个配置类上有一堆条件：类路径有这个类、容器里还没有这个 Bean、开关打开，全满足才生效。最典型的是 ConditionalOnMissingBean，用户自定义优先，这是自动配置不捣乱的关键。启动注解本身是三合一，默认扫启动类所在包及子包，所以启动类要放在最外层。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "@SpringBootApplication 是三合一（@SpringBootConfiguration + @EnableAutoConfiguration + @ComponentScan）；自动配置怎么按条件装配（读自动配置类清单、@Conditional 系列判断依赖和配置在不在）；spring.factories（2.x）与 AutoConfiguration.imports（3.x）的区别；为什么引入 starter 就能用、没配的 Bean 才自动配（@ConditionalOnMissingBean）。",
+          "weight": 3,
+          "ambiguityHint": "未说明Spring Boot 自动配置原理中的关键技术要点",
+          "followupPrompt": "新增一个 starter 前后，哪些条件会改变容器最终注册的 Bean？"
+        }
+      ]
+    },
+    {
+      "code": "CS-001",
+      "category": "计算机基础",
+      "title": "常见排序算法与复杂度",
+      "prompt": "说说常见排序算法与复杂度。",
+      "referenceAnswer": "核心结论：面试要能当场说出六种常见排序的时间复杂度、空间复杂度和稳定性，并知道 JDK 的排序是怎么选的。\n\n复杂度表（平均 / 最坏 / 空间 / 稳定性）：\n冒泡排序：O(n²) / O(n²) / O(1) / 稳定。\n选择排序：O(n²) / O(n²) / O(1) / 不稳定。\n插入排序：O(n²) / O(n²) / O(1) / 稳定；数据接近有序时很快，接近 O(n)。\n快速排序：O(n log n) / O(n²)（每次都选到最差基准时）/ O(log n) 递归栈 / 不稳定。工程上最常用的通用排序，关键在基准的选法（三数取中、随机）。\n归并排序：O(n log n) / O(n log n) / O(n) 需要额外数组 / 稳定。\n堆排序：O(n log n) / O(n log n) / O(1) / 不稳定。\n\n稳定性是什么意思：相等元素的相对顺序在排序后不变。为什么重要：多关键字排序时（先按价格排、再按销量排）第二次排序不能打乱第一次的结果。\n\nJDK 的选择：Arrays.sort 对基本类型用双轴快速排序（快排的优化版）；对对象用 TimSort——归并排序的改进版，稳定，且对部分有序的数据特别快。Collections.sort 底层也是 TimSort。\n\n手撕代码最常被要求写的是快排和归并，提前练熟。",
+      "oralSummary": "排序我先报复杂度：冒泡、选择、插入都是 O(n²)，快排平均 O(n log n)、最坏 O(n²)，归并和堆排都是 O(n log n)。稳定性上冒泡、插入、归并稳定，选择、快排、堆排不稳定；稳定就是相等元素相对顺序不变，多关键字排序时很重要。快排平均最快是因为常数小、原地分区，关键在基准选法，用三数取中或随机避免最坏情况。归并要 O(n) 额外空间。JDK 里 Arrays.sort 对基本类型用双轴快排，对对象用 TimSort，是归并的改进版、稳定，对部分有序数据特别快。手撕我练熟快排和归并。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "冒泡、快排、归并、堆排、插入、选择的时间/空间复杂度与稳定性；快排为什么平均最快、最坏情况；Arrays.sort 用的什么（基本类型双轴快排、对象 TimSort）。",
+          "weight": 3,
+          "ambiguityHint": "未说明常见排序算法与复杂度中的关键技术要点",
+          "followupPrompt": "对一组已经接近有序的数据排序，你会怎样比较不同算法的工作量？"
+        }
+      ]
+    },
+    {
+      "code": "CS-002",
+      "category": "计算机基础",
+      "title": "TCP 与 UDP 的区别",
+      "prompt": "说说TCP 与 UDP 的区别。",
+      "referenceAnswer": "核心结论：TCP 面向连接、可靠、有序，是「打电话」；UDP 无连接、尽力而为，是「寄明信片」。面试通常要一张对比表加各自的适用场景。\n\n连接：TCP 通信前要三次握手建立连接、结束时四次挥手；UDP 不建连接，拿起就发。\n\n可靠性：TCP 有确认应答、超时重传、滑动窗口流量控制和拥塞控制，保证数据不丢、不乱序、不重复；UDP 什么都不保证，可能丢包、乱序，要可靠只能应用层自己补。\n\n数据形式：TCP 是字节流，没有消息边界（所以会有粘包拆包问题，要自己定协议）；UDP 是数据报，一个包就是一条完整消息，有边界。\n\n开销与速度：TCP 头部至少 20 字节，还有握手和确认的往返；UDP 头部只有 8 字节、没有连接开销，延迟更低。\n\n适用场景：TCP 用于 HTTP 接口、文件传输、支付订单这类一个字节都不能错的场景；UDP 用于直播、语音通话、在线游戏、DNS 查询这类「丢一点没关系、但不能等」的场景。补一句进阶：QUIC 协议就是在 UDP 之上自己实现了可靠传输，HTTP/3 用的就是它。",
+      "oralSummary": "TCP 和 UDP 我这样对比：TCP 面向连接、可靠、有序，像打电话，通信前三次握手、结束四次挥手，有确认应答、超时重传、流量控制和拥塞控制，保证不丢不乱序。UDP 无连接、尽力而为，像寄明信片，拿起就发，可能丢包乱序。数据形式上 TCP 是字节流、没有消息边界，会有粘包拆包，要自己定协议；UDP 是数据报，一个包一条消息。开销上 TCP 头至少 20 字节，UDP 只有 8 字节、延迟低。所以接口、文件、支付用 TCP，直播、语音、游戏、DNS 用 UDP。QUIC 就是在 UDP 上自己实现可靠传输。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "TCP 面向连接、可靠、有序、流量/拥塞控制、三次握手与四次挥手；UDP 无连接、不保证可靠、开销小、速度快；各自典型场景（文件/网页 vs 直播/DNS）。",
+          "weight": 3,
+          "ambiguityHint": "未说明TCP 与 UDP 的区别中的关键技术要点",
+          "followupPrompt": "文件下载和实时语音如果都遇到丢包，对传输层的要求有何不同？"
+        }
+      ]
+    },
+    {
+      "code": "CS-003",
+      "category": "计算机基础",
+      "title": "Git 版本回退与协作基础",
+      "prompt": "说说Git 版本回退与协作基础。",
+      "referenceAnswer": "核心结论：Git 面试不考命令大全，考你分不分得清四个区和回退的代价：文件从工作区 add 到暂存区、commit 到本地仓库、push 才到远程，只 commit 不 push，GitHub 上不会有任何变化。\n\n要点展开：回退首选讲清 reset 三模式：--soft 只退提交、代码留在暂存区；--mixed 默认，代码退回工作区；--hard 代码一起丢，最危险。已经推送过的提交别用 reset 强推改历史，用 revert 生成一个反向提交更安全，这是团队协作和个人仓库的区别。常见坑两个：.gitignore 写了却不生效，是因为文件已经被跟踪，要 git rm -r --cached 先取消跟踪；合并冲突就是同一处被两边改了，手动改掉 <<<<<<< 标记再提交。能把这几条说清，工程能力题就过关了。",
+      "oralSummary": "Git 我先分清四个区：文件从工作区 add 到暂存区、commit 到本地仓库、push 才到远程，只 commit 不 push，GitHub 上不会有变化。回退讲 reset 三模式：soft 只退提交、代码留在暂存区；mixed 默认，代码退回工作区；hard 代码一起丢，最危险。已经推送过的提交别用 reset 强推改历史，用 revert 生成反向提交更安全，这是团队协作和个人仓库的区别。常见坑两个：gitignore 写了不生效，是因为文件已被跟踪，要先取消跟踪；合并冲突就是同一处被两边改了，手动改掉冲突标记再提交。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "工作区/暂存区/本地仓库/远程仓库四个区；add/commit/push 的关系（只 commit 不 push 远程不会更新）；reset 三种模式 soft/mixed/hard 的区别和风险；revert 与 reset 的取舍；.gitignore 对已跟踪文件不生效、要用 git rm --cached；冲突标记怎么解决。",
+          "weight": 3,
+          "ambiguityHint": "未说明Git 版本回退与协作基础中的关键技术要点",
+          "followupPrompt": "错误提交已经推送到共享分支时，你希望保留哪些提交记录？"
+        }
+      ]
+    },
+    {
+      "code": "CS-004",
+      "category": "计算机基础",
+      "title": "算法思想：DP、回溯、贪心、滑动窗口怎么区分",
+      "prompt": "说说算法思想：DP、回溯、贪心、滑动窗口怎么区分。",
+      "referenceAnswer": "核心结论：区分这四种思想看问题信号：求最值且有重叠子问题用 DP，要枚举所有组合/排列用回溯，每步局部最优且能证明用贪心，连续子数组/子串的极值先想滑动窗口。\n\n要点展开：DP 答题报五步：定义状态、写转移方程、定初始化、定遍历顺序、得出答案，经典题爬楼梯、斐波那契就是模板。回溯是带撤销的 DFS：做选择、递归、撤销选择，复杂度通常是指数级，剪枝是优化关键。贪心和 DP 最容易混：贪心每步只选当前最优且不回头，成立需要证明，很多题贪心是错的，这时才上 DP。滑动窗口靠双指针维护一段连续区间，前提是区间随右端扩张时左端单调右移，一旦有负数破坏单调性（如求和场景）滑窗就失效，要换前缀和。面试官给题让你现场判断用哪种思想，这张对照表就是答案。",
+      "oralSummary": "区分这四种思想我看问题信号：求最值且有重叠子问题用 DP，要枚举所有组合排列用回溯，每步局部最优且能证明用贪心，连续子数组子串的极值先想滑动窗口。DP 答题报五步：定义状态、写转移方程、定初始化、定遍历顺序、得出答案。回溯是带撤销的深度优先：做选择、递归、撤销选择，复杂度通常指数级，剪枝是优化关键。贪心和 DP 最容易混，贪心每步只选当前最优且不回头，成立需要证明，很多题贪心是错的，这时才上 DP。滑动窗口靠双指针维护连续区间，有负数破坏单调性就失效，要换前缀和。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "四种思想各自的适用信号；DP 五步（状态、转移、初始化、遍历顺序、答案）；回溯的模板（选择、递归、撤销）；贪心为什么需要证明局部最优能推全局；滑窗的适用条件（连续子数组、单调性）和负数场景为什么失效；四者互相的区别。",
+          "weight": 3,
+          "ambiguityHint": "未说明算法思想：DP、回溯、贪心、滑动窗口怎么区分中的关键技术要点",
+          "followupPrompt": "面对一个数组问题，怎样判断要记录子问题的解，还是只维护一个连续区间？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-001",
+      "category": "项目与场景题",
+      "title": "RBAC 权限模型设计",
+      "prompt": "说说RBAC 权限模型设计。",
+      "referenceAnswer": "核心结论：RBAC 就是「用户不直接绑权限，而是通过角色间接拥有权限」，核心五张表：用户、角色、权限三张主表，加上用户-角色、角色-权限两张中间表（多对多关系拆出来的）。\n\n表设计：permission 表里用 type 字段区分权限种类——菜单、按钮、接口 API；再带上 path（路由/接口路径）和 perms 标识（如 user:delete）等字段。给用户授权就是给他的角色增减权限，用户换岗位只换角色，不动权限本身。\n\n登录与鉴权要分开答：登录解决「你是谁」，每次请求时的权限校验解决「你能干什么」。权限标识最终要落在后端接口上校验，比如 Spring Security 的 @PreAuthorize(\"hasAuthority('user:delete')\")；前端按登录后拿到的权限集合控制菜单和按钮的显隐——但前端隐藏只是用户体验，真正的拦截必须在后端做，因为接口可以被直接调用。\n\nSession 与 JWT 的取舍：Session 存在服务端，想强制踢人下线很容易，但分布式部署要共享存储（如存 Redis）；JWT 是自包含的令牌，服务端无状态、适合分布式，但签发后在到期之前无法主动作废（除非再维护一份黑名单）。实习项目选哪个都行，能讲清取舍即可。\n\n工程细节：用户的权限集合在登录后缓存进 Redis，管理员改了权限就清掉对应缓存，避免每次请求都查库拼权限。",
+      "oralSummary": "RBAC 我的理解是用户不直接绑权限，而是通过角色间接拥有。核心五张表：用户、角色、权限三张主表，加用户角色、角色权限两张中间表。权限表用类型字段区分菜单、按钮和接口，再带路径和权限标识。登录解决你是谁，每次请求的权限校验解决你能干什么，最终要落在后端接口上校验，前端隐藏按钮只是体验，接口能被直接调用。Session 存服务端、踢人方便但分布式要共享存储；JWT 自包含无状态，但签发后到期前没法主动作废。权限集合登录后缓存进 Redis，改了权限就清缓存。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "用户—角色—权限三张核心表，中间表怎么建",
+          "weight": 2,
+          "ambiguityHint": "未说清：用户—角色—权限三张核心表，中间表怎么建",
+          "followupPrompt": "一个用户有多个角色，每个角色有多项权限，你会如何建立表之间的关联？"
+        },
+        {
+          "code": "point_2",
+          "description": "菜单权限与按钮权限在前端和后端分别怎么控制",
+          "weight": 3,
+          "ambiguityHint": "未说清：菜单权限与按钮权限在前端和后端分别怎么控制",
+          "followupPrompt": "能具体说说菜单权限与按钮权限在前端和后端分别怎么控制吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "登录态：Session vs JWT，各自的取舍",
+          "weight": 2,
+          "ambiguityHint": "未说清：登录态",
+          "followupPrompt": "能具体说说登录态吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "权限校验放在哪：拦截器 / 过滤器 / AOP 注解（如 @PreAuthorize）",
+          "weight": 1,
+          "ambiguityHint": "未说清：权限校验放在哪",
+          "followupPrompt": "能具体说说权限校验放在哪吗？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-002",
+      "category": "项目与场景题",
+      "title": "延迟队列的实现方案",
+      "prompt": "说说延迟队列的实现方案。",
+      "referenceAnswer": "核心结论：延迟队列解决「到某个时间点再处理」的任务，典型场景是订单 30 分钟未支付自动取消。方案按精度和可靠性从低到高有四种，能讲清取舍即可。\n\nJDK DelayQueue：单机内存队列，元素实现 Delayed 接口、按到期时间排序，take() 会阻塞到有元素到期。优点是简单零依赖；缺点是数据在内存里，宕机就丢任务，也不支持分布式。只适合单机小工具。\n\nRedis ZSet（中小项目最常用）：任务 id 做 member、到期时间戳做 score 放入 ZSet，后台线程定时轮询，用 ZRANGEBYSCORE 取出已到期的任务处理（取出和删除要用 Lua 或分布式锁保证不重复消费）。持久化和分布式都没问题。\n\nRedisson RDelayedQueue：本质是帮你封装好的 ZSet 方案，和它的分布式锁同属一个生态，用起来最省事。\n\nMQ 延迟消息：RocketMQ 支持固定档位的延迟等级，RabbitMQ 靠消息 TTL 加死信队列实现。可靠、支持分布式，适合订单这种核心链路。\n\n加分项：不管用哪种方案，再加一个定时任务扫表兜底（扫超时未支付的订单），双保险防止漏单——面试时提这一句，说明你想过可靠性。",
+      "oralSummary": "延迟队列解决到某个时间点再处理的任务，典型就是订单 30 分钟未支付自动取消。方案我按可靠性排：JDK 的 DelayQueue 是单机内存队列，简单但宕机丢任务；Redis 的 ZSet 是中小项目最常用的，任务 id 做成员、到期时间戳做分数，后台轮询取到期的处理，取出删除要用 Lua 或锁保证不重复消费；Redisson 的延迟队列本质是封装好的 ZSet；MQ 延迟消息最可靠，RocketMQ 有延迟等级，RabbitMQ 靠 TTL 加死信。最后我会补一句，不管哪种，再加定时扫表兜底防漏单。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "典型场景：订单超时未支付自动取消",
+          "weight": 2,
+          "ambiguityHint": "未说清：典型场景",
+          "followupPrompt": "订单创建半小时后仍未支付，怎样让系统在合适的时间检查它？"
+        },
+        {
+          "code": "point_2",
+          "description": "方案对比：JDK DelayQueue、Redis ZSet、Redisson、MQ 延迟消息",
+          "weight": 3,
+          "ambiguityHint": "未说清：方案对比",
+          "followupPrompt": "能具体说说方案对比吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "Redis ZSet 方案：score 存到期时间，定时轮询取出到期任务",
+          "weight": 2,
+          "ambiguityHint": "未说清：Redis ZSet 方案",
+          "followupPrompt": "能具体说说Redis ZSet 方案吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "各方案的可靠性与精度取舍，能结合自己项目说一个",
+          "weight": 1,
+          "ambiguityHint": "未说清：各方案的可靠性与精度取舍，能结合自己项目说一个",
+          "followupPrompt": "能具体说说各方案的可靠性与精度取舍，能结合自己项目说一个吗？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-003",
+      "category": "项目与场景题",
+      "title": "项目深挖：怎么讲自己的项目",
+      "prompt": "说说项目深挖：怎么讲自己的项目。",
+      "referenceAnswer": "核心结论：面试官问项目不是听产品介绍，是验证你真的做过、并且能讲清技术取舍。用 STAR 结构（背景—任务—行动—结果），并提前准备好被连环追问。\n\n一分钟版本这样组织：项目解决什么问题（一句话背景）→ 你具体负责哪几个模块 → 技术栈为什么这么选 → 结果如何，有数据报数据，没数据就说清你是怎么测试验证的。\n\n挑一个难点讲透：当时的具体问题（比如某接口响应慢、并发下数据不一致）→ 你考虑过哪些方案、为什么最后选这个 → 落地过程中踩的坑 → 最后的效果。能顺手画出流程或表结构更好。\n\n数据千万别编：QPS、并发量答不出精确值完全没关系，说清「我用 JMeter 在本机压测，线程数和循环次数是这样设的」比随口编一个 1000 QPS 可信得多——编的数据经不起一句追问，穿帮的代价是整场面试的可信度。\n\n高频追问提前准备（每个准备 30 秒版本）：为什么用 Redis 不用本地缓存？这张表为什么这样设计？如果流量涨 10 倍你先改哪里？项目里最想重构的一处是什么？\n\n红线：不是你做的模块就直说「这块是队友负责的，我了解的大概是……」，诚实永远比硬编安全。",
+      "oralSummary": "讲项目我不用产品介绍的讲法，我用背景、任务、行动、结果这个结构。先一分钟说清项目解决什么问题、我负责哪几个模块、技术栈为什么这么选、结果怎么验证。然后挑一个最难的点讲透：当时的问题是什么、考虑过哪些方案、为什么选这个、落地踩了什么坑。数据我不编，QPS 说不清就讲清我是怎么测的，编的数据经不起一句追问。高频追问我会提前准备，比如为什么用 Redis 不用本地缓存、流量涨十倍先改哪里。不是我做的模块我就直说，诚实比硬编安全。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "一分钟版本：项目做什么、你负责什么、用了哪些技术",
+          "weight": 2,
+          "ambiguityHint": "未说清：一分钟版本",
+          "followupPrompt": "用一分钟介绍项目时，你会怎样说明自己解决的问题和验证结果？"
+        },
+        {
+          "code": "point_2",
+          "description": "挑一个最难的点讲透：背景 → 方案 → 踩坑 → 结果",
+          "weight": 3,
+          "ambiguityHint": "未说清：挑一个最难的点讲透",
+          "followupPrompt": "能具体说说挑一个最难的点讲透吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "数据别编：QPS、用户量说不清就讲清测试方法",
+          "weight": 2,
+          "ambiguityHint": "未说清：数据别编",
+          "followupPrompt": "能具体说说数据别编吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "面试官常追问：为什么选这个技术、不用它行不行",
+          "weight": 1,
+          "ambiguityHint": "未说清：面试官常追问",
+          "followupPrompt": "能具体说说面试官常追问吗？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-004",
+      "category": "项目与场景题",
+      "title": "Spring AI 与 RAG（新兴考点）",
+      "prompt": "说说Spring AI 与 RAG（新兴考点）。",
+      "referenceAnswer": "核心结论：RAG 是给大模型外挂一个可检索的知识库，让它用你的私有数据「开卷答题」；Spring AI 是 Spring 官方的 AI 应用框架，把模型调用、向量库操作抽象成统一 API，换厂商基本只改配置。\n\n为什么需要 RAG：大模型不知道你公司的内部文档，训练数据也有截止时间；直接微调模型成本高、知识更新还慢。RAG 在提问时先把相关资料检索出来拼进提示词，模型照着资料回答，知识更新只需要更新知识库。\n\n流程五步：文档切分（把文档按段落或长度切成 chunk）→ 用 Embedding 模型把每个 chunk 转成向量 → 存入向量库（如 Redis、Milvus、pgvector）→ 用户提问时把问题也向量化，检索出最相似的 TopK 个 chunk → 把这些 chunk 和问题一起拼成提示词，调 Chat 模型生成答案。\n\nSpring AI 的核心概念：ChatClient 是调用对话模型的统一入口；EmbeddingModel 负责文本向量化；VectorStore 是向量库的统一抽象；Advisor 是拦截器式的增强组件，比如 QuestionAnswerAdvisor 能自动帮你完成整个 RAG 检索拼装。\n\n例如，客服知识库可将规则文档分段、向量化，按问题检索相关片段，生成带出处的回答。还要能解释切分策略与召回验证。",
+      "oralSummary": "RAG 我理解是给大模型外挂一个可检索的知识库，让它开卷答题。需要它是因为模型不知道公司的私有数据，训练数据也有截止时间，直接微调成本高、更新慢。流程五步：文档切分、向量化、存向量库、提问时把问题向量化检索最相似的片段、把片段和问题拼成提示词调模型。Spring AI 是 Spring 官方的 AI 框架，把模型调用和向量库操作抽象成统一 API，换厂商基本只改配置。比如客服知识库可检索规则文档，再生成带出处的回答。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "RAG 流程：文档切分 → 向量化 → 存向量库 → 检索 → 拼提示词 → 调模型",
+          "weight": 2,
+          "ambiguityHint": "未说清：RAG 流程",
+          "followupPrompt": "面对一批不断更新的规则文档，如何为一次回答找到对应的依据？"
+        },
+        {
+          "code": "point_2",
+          "description": "为什么需要 RAG：大模型不知道私有数据、知识有截止时间",
+          "weight": 3,
+          "ambiguityHint": "未说清：为什么需要 RAG",
+          "followupPrompt": "能具体说说为什么需要 RAG吗？"
+        },
+        {
+          "code": "point_3",
+          "description": "Spring AI 的基本概念：ChatClient、Embedding、VectorStore",
+          "weight": 2,
+          "ambiguityHint": "未说清：Spring AI 的基本概念",
+          "followupPrompt": "能具体说说Spring AI 的基本概念吗？"
+        },
+        {
+          "code": "point_4",
+          "description": "结合客服知识库解释规则文档切分、检索和带引用的回答",
+          "weight": 1,
+          "ambiguityHint": "未说明检索结果如何支持回答",
+          "followupPrompt": "如何验证客服知识库回答中的引用确实支持结论？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-005",
+      "category": "项目与场景题",
+      "title": "设计模式与面向对象设计原则",
+      "prompt": "说说设计模式与面向对象设计原则。",
+      "referenceAnswer": "核心结论：设计原则记 SOLID 五条加迪米特，设计模式不用背全 23 种，重点掌握单例、工厂、策略、模板方法、代理、观察者这几个高频的，并且每个都要能说出一个框架或项目里的真实例子。\n\n设计原则（SOLID）：单一职责（一个类只干一件事，改动原因只有一个）；开闭原则（对扩展开放、对修改关闭，新需求靠加代码而不是改老代码）；里氏替换（子类能无缝替换父类出现的地方）；接口隔离（接口要小，别逼实现类实现用不上的方法）；依赖倒置（依赖抽象不依赖具体实现，Spring 的面向接口注入就是它）。再加迪米特法则：一个对象尽量少和陌生对象打交道，降低耦合。\n\n高频模式与例子：\n单例——保证一个类只有一个实例，如 Spring 的 Bean 默认就是单例；手写要答双重检查锁加 volatile。\n工厂——把对象的创建集中管理，如 Spring 的 BeanFactory、日志框架的选择。\n策略——把可替换的算法封成一个个类，消除大段 if-else，如支付方式选择、不同的折扣计算。\n模板方法——父类定好流程骨架、把可变步骤留给子类，如 Spring 的 JdbcTemplate。\n代理——给目标对象包一层控制访问，Spring AOP、事务、MyBatis 的 Mapper 接口都是代理。\n观察者——状态变化时通知一串监听者，如 Spring 的事件机制 ApplicationEvent。\n\n答题技巧：别干背定义，每个模式用「我在 XX 里见过/用过」开头，面试官要听的是你理解它解决什么问题。",
+      "oralSummary": "设计原则我记 SOLID 五条：单一职责一个类只干一件事，开闭原则对扩展开放对修改关闭，里氏替换子类能无缝替换父类，接口隔离接口要小，依赖倒置依赖抽象不依赖具体，再加迪米特法则少和陌生对象打交道。模式我不背全 23 种，重点讲高频的并带例子：单例保证只有一个实例，Spring 的 Bean 默认单例，手写用双重检查锁加 volatile；工厂集中管理创建，如 BeanFactory；策略消除大段 if-else，如支付方式选择；代理包一层控制访问，AOP 和 MyBatis 的 Mapper 都是；模板方法父类定骨架，如 JdbcTemplate。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "单例（双重检查锁）、工厂、策略、代理、模板方法在项目里哪里用过；六大设计原则（单一职责、开闭、里氏替换、接口隔离、依赖倒置、迪米特）各一句例子；Spring 里用到的设计模式（工厂、代理、单例、模板方法）。",
+          "weight": 3,
+          "ambiguityHint": "未说明设计模式与面向对象设计原则中的关键技术要点",
+          "followupPrompt": "新增一种支付方式时，你希望哪些类不必随之修改？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-006",
+      "category": "项目与场景题",
+      "title": "RabbitMQ 核心链路与消息可靠性",
+      "prompt": "说说RabbitMQ 核心链路与消息可靠性。",
+      "referenceAnswer": "核心结论：RabbitMQ 答题先画链路：生产者把消息发给 Exchange，Exchange 按 Routing Key 路由到 Queue，消费者从 Queue 取消息。Exchange 只分发不存消息，Queue 才存。\n\n要点展开：交换机四种：Direct 精确匹配、Topic 通配符（* 一个词、# 多个词）、Fanout 广播、Headers 很少用。可靠性是四个环节连环扣：生产者 Confirm 确认到达、mandatory 保证路由到队列、队列和消息都持久化、消费者手动 ACK 处理完才删；任何一环缺了都可能丢。消息变死信三种情况：被拒绝且不重入队、TTL 过期、队列满；死信队列兜底坏消息，TTL+死信还能实现订单超时未支付自动取消这种延迟场景。最后必补幂等：ACK 前宕机会重投，所以消费端要用唯一约束或 SETNX 保证重复消费不出错——这是中小厂项目追问的完整闭环。",
+      "oralSummary": "RabbitMQ 我先画链路：生产者把消息发给 Exchange，Exchange 按路由键分发到 Queue，消费者从 Queue 取。Exchange 只分发不存消息，Queue 才存。交换机四种：Direct 精确匹配、Topic 通配符、Fanout 广播、Headers 很少用。可靠性四个环节连环扣：生产者确认到达、mandatory 保证路由到队列、队列和消息都持久化、消费者手动 ACK 处理完才删，缺一环都可能丢。死信三种成因：被拒绝不重入队、TTL 过期、队列满；TTL 加死信还能做订单超时取消。最后必补幂等，ACK 前宕机会重投，消费端要用唯一约束保证重复消费不出错。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "Producer→Exchange→Queue→Consumer 链路；四种交换机区别；消息不丢的四个环节（生产者确认、路由、持久化、消费者 ACK）；死信队列三种成因；TTL+死信做延迟消息；重复消费靠幂等解决。",
+          "weight": 3,
+          "ambiguityHint": "未说明RabbitMQ 核心链路与消息可靠性中的关键技术要点",
+          "followupPrompt": "生产者发出消息后，到消费者处理完成之前，哪些环节需要分别确认？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-007",
+      "category": "项目与场景题",
+      "title": "Kafka 核心概念与消息可靠性",
+      "prompt": "说说Kafka 核心概念与消息可靠性。",
+      "referenceAnswer": "核心结论：Kafka 是分布式消息日志：Topic 被切成多个 Partition 分散在 Broker 上，每个 Partition 内部有序、整体不保证有序，这是它高吞吐的代价和前提。\n\n要点展开：Offset 是消息在 Partition 里的位置编号，按消费组分别记录，重启后从已提交 Offset 接着消费；同组内一个 Partition 同一时刻只给一个消费者，消费者比 Partition 多了就有人闲着。可靠性：副本机制里 Leader 读写、Follower 同步，ISR 是跟得上的副本集合；acks=0 不等确认、=1 等 Leader、=all 等 ISR 全部同步，但 all 还要配 min.insync.replicas 才真可靠。重试可能造成重复写入，靠幂等生产者 enable.idempotence 去重。和 RabbitMQ 的区别一句带过：Kafka 强在海量日志流和可回溯消费，RabbitMQ 强在灵活路由和业务消息，中小厂业务系统更常见后者。",
+      "oralSummary": "Kafka 是分布式消息日志：Topic 切成多个 Partition 分散在 Broker 上，每个 Partition 内部有序、整体不保证有序，这是高吞吐的代价。Offset 是消息在 Partition 里的编号，按消费组分别记录，重启后从已提交位置接着消费；同组内一个 Partition 同一时刻只给一个消费者，消费者多了就有人闲着。可靠性靠副本：Leader 读写、Follower 同步，ISR 是跟得上的集合；acks 分三档，all 还要配最小同步副本数才真可靠。重试可能重复写入，靠幂等生产者去重。它强在海量日志流，RabbitMQ 强在灵活路由，中小厂业务系统更常见后者。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "Broker/Topic/Partition/Consumer Group/Offset 五个概念；为什么只保证单 Partition 内有序；副本与 ISR 机制；acks 三档区别及为什么 acks=all 还要配 min.insync.replicas；幂等生产者解决重试重复；它和 RabbitMQ 的定位区别。",
+          "weight": 3,
+          "ambiguityHint": "未说明Kafka 核心概念与消息可靠性中的关键技术要点",
+          "followupPrompt": "同一消费组里增加消费者时，并行度会受什么因素限制？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-008",
+      "category": "项目与场景题",
+      "title": "JWT + Spring Security 登录认证全流程",
+      "prompt": "说说JWT + Spring Security 登录认证全流程。",
+      "referenceAnswer": "核心结论：登录认证的标准链是：登录接口校验账号密码后签发 JWT，后续请求由 JWT 过滤器验签、解析出用户和权限，建成 Authentication 放进 SecurityContext，Spring Security 再按配置判断能不能访问 Controller。\n\n要点展开：先分清认证（你是谁）与授权（你能干什么），过滤器管认证、配置和 @PreAuthorize 管授权。JWT 由 Header、Payload、Signature 三段组成，Payload 只是编码不是加密，绝不放密码等敏感信息。配置上登录等接口 permitAll 放行，其余 anyRequest().authenticated()。权限模型用 RBAC：用户、角色、权限及两张关联表共五表。必备追问：JWT 无状态、签发后无法主动失效，退出登录要真正生效，就把 jti 存 Redis 做黑名单/白名单，校验时多查一步——这正是你 ChatGPT 里那篇登录是否需要 Redis 的结论：Redis 不是必需，是为状态管理才引入。",
+      "oralSummary": "登录认证的标准链是：登录接口校验账号密码后签发 JWT，后续请求由 JWT 过滤器验签、解析用户和权限，建成 Authentication 放进 SecurityContext，再按配置判断能不能访问。先分清认证是你是谁、授权是你能干什么，过滤器管认证，配置和注解管授权。JWT 由头、载荷、签名三段组成，载荷只是编码不是加密，绝不放密码等敏感信息。配置上登录等接口放行，其余要求认证。权限模型用 RBAC 五张表。必备追问是 JWT 无状态、签发后无法主动失效，退出登录要真正生效，就把令牌 id 存 Redis 做黑名单，校验时多查一步。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "认证和授权的区别；JWT 三段结构、Payload 不能放敏感信息（只是 Base64 编码不是加密）；过滤器链流程（提取 Token→验签→建 Authentication→放 SecurityContext）；permitAll 与 authenticated 的配置；RBAC 五表模型；JWT 无状态为什么难主动失效、怎么用 Redis 黑名单/jti 补上。",
+          "weight": 3,
+          "ambiguityHint": "未说明JWT + Spring Security 登录认证全流程中的关键技术要点",
+          "followupPrompt": "登录成功后再次访问受保护接口，哪些组件需要识别请求者的身份？"
+        }
+      ]
+    },
+    {
+      "code": "SCENE-009",
+      "category": "项目与场景题",
+      "title": "项目部署：Linux + Docker 基础流程",
+      "prompt": "说说项目部署：Linux + Docker 基础流程。",
+      "referenceAnswer": "核心结论：部署就是把在 IDEA 里能跑的项目搬到服务器上长期稳定运行，链路固定：打包、上传、备环境、启动、加代理、保活。\n\n要点展开：传统方式：mvn package 打 jar，传到服务器，装好 JDK 和 MySQL/Redis，用 nohup java -jar 或写成 systemd 服务保证退出终端不死、开机自启，前面挂 Nginx 做反向代理和端口转发。Docker 方式解决的是环境一致问题：镜像是打包好的模板、容器是跑起来的实例，Dockerfile 写清基础镜像、拷 jar、暴露端口、启动命令，多服务用 docker-compose 一起拉起。必考的坑：容器里的 localhost 指容器自己，连宿主机上的 MySQL 不能写 localhost。面试官问部署，听的就是你有没有真把项目上线过，这条链背熟即可。",
+      "oralSummary": "部署就是把在 IDEA 里能跑的项目搬到服务器长期稳定运行，链路是打包、上传、备环境、启动、加代理、保活。传统方式是 Maven 打 jar 传到服务器，装好 JDK 和 MySQL、Redis，用 nohup 或 systemd 服务保证退出终端不死、开机自启，前面挂 Nginx 反向代理。Docker 解决环境一致问题：镜像是打包好的模板，容器是跑起来的实例，Dockerfile 写清基础镜像、拷 jar、暴露端口、启动命令，多服务用 compose 一起拉起。必考的坑是容器里的 localhost 指容器自己，连宿主机 MySQL 不能写 localhost。",
+      "visibility": "public",
+      "ownerEmail": null,
+      "criteria": [
+        {
+          "code": "point_1",
+          "description": "来源：ChatGPT Linux 部署指南 + Docker 项目 5 篇。要能说清完整链路：Maven 打包 jar → 上传服务器 → 装 JDK/MySQL/Redis → nohup 或 systemd 启动 → Nginx 反向代理 → 对外访问；Docker 解决什么问题（环境一致）；镜像与容器的区别；容器内 localhost 指容器自己这个经典坑；Dockerfile 基本写法与 docker-compose 一键拉起多服务。",
+          "weight": 3,
+          "ambiguityHint": "未说明项目部署：Linux + Docker 基础流程中的关键技术要点",
+          "followupPrompt": "容器内服务正常而外部访问失败时，你会沿着哪些网络环节排查？"
         }
       ]
     }

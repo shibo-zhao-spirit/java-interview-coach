@@ -21,7 +21,8 @@ record Assessment(List<Point> points, Mode mode, String target) {
 
     record Point(String code, String description, int weight, Integer score, String evidence,
                  boolean missing, boolean supplemented, Integer supplementedAt, Integer evidenceAt,
-                 String deepEvidence, List<Evidence> sources) {
+                 String deepEvidence, List<Evidence> sources, Integer initialScore, boolean initialMissing,
+                 boolean conceptError) {
     }
 
     Assessment withMode(Mode next, String code) {
@@ -58,7 +59,7 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 // 缺分且补评没能恢复：沿用已有评价。明确表示不会时可判零，其他情形不猜分。
                 Integer inferred = turn == 0 && (raw.missing() || declined(request.currentAnswer())) ? 0 : null;
                 points.add(prior != null ? prior : new Point(criterion.code(), criterion.description(),
-                        criterion.weight(), inferred, "", true, false, null, null, null, List.of()));
+                        criterion.weight(), inferred, "", true, false, null, null, null, List.of(), inferred, true, raw.conceptError()));
                 continue;
             }
             String quote = raw.evidence().strip();
@@ -74,7 +75,10 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 continue;
             }
             int value = grounded || cleared ? raw.score() : 0;
-            boolean missing = raw.missing() || value < 3;
+            // 只封顶初答缺口的补分，初答已经覆盖的点在上方直接复用。
+            if (prior != null || !grounded) value = Math.min(value, 4);
+            if (raw.conceptError()) value = Math.min(value, 2);
+            boolean missing = raw.missing() || raw.conceptError() || value < 3;
             var sources = new ArrayList<Evidence>();
             if (prior != null && prior.sources() != null) {
                 sources.addAll(prior.sources());
@@ -86,7 +90,9 @@ record Assessment(List<Point> points, Mode mode, String target) {
             Integer supplementedAt = grounded && !missing && turn > 0 ? turn : null;
             points.add(new Point(criterion.code(), criterion.description(), criterion.weight(), value,
                     grounded ? sources.getLast().quote() : "", missing, supplementedAt != null, supplementedAt,
-                    grounded ? turn : null, null, List.copyOf(sources)));
+                    grounded ? turn : null, null, List.copyOf(sources),
+                    prior == null ? value : prior.initialScore(), prior == null ? missing : prior.initialMissing(),
+                    prior == null ? raw.conceptError() : prior.conceptError()));
         }
         if (!byCode.isEmpty()) throw new InvalidOutput(Issue.INVALID_CRITERIA, "criteria.code");
         Mode mode = previous == null ? null : previous.mode;
@@ -130,8 +136,11 @@ record Assessment(List<Point> points, Mode mode, String target) {
                 || !grade.evidence().isEmpty() && !validQuote(answer, grade.evidence(), mock)) {
             throw new InvalidOutput(Issue.INVALID_DEEP_GRADE, "deepGrade.evidence");
         }
-        return new Point(prior.code(), prior.description(), prior.weight(), grade.score(),
-                prior.evidence(), grade.score() < 3, false, null, prior.evidenceAt(), grade.evidence(), prior.sources());
+        int depthScore = grade.score();
+        if (prior.evidence().isBlank() || grade.evidence().isBlank()) depthScore = Math.min(depthScore, 4);
+        return new Point(prior.code(), prior.description(), prior.weight(), depthScore,
+                prior.evidence(), depthScore < 3, false, null, prior.evidenceAt(), grade.evidence(), prior.sources(),
+                prior.initialScore(), prior.initialMissing(), prior.conceptError());
     }
 
     // 旧报告只保存评分点数组，新报告同时保存追问路径。
@@ -145,6 +154,19 @@ record Assessment(List<Point> points, Mode mode, String target) {
 
     boolean hinted() {
         return mode == Mode.HINT_ANSWERED || mode == Mode.HINT_MISSED;
+    }
+
+    /** 分数单位为 0～5，3 分正好 60%。未评分项不算漏答，旧快照缺少初答时不猜测。 */
+    boolean needsReview() {
+        if (hinted() || points.stream().anyMatch(Point::conceptError)) return true;
+        int weighted = 0;
+        int weights = 0;
+        for (Point point : points) {
+            if (point.initialScore() == null) continue;
+            weighted += point.weight() * point.initialScore();
+            weights += point.weight();
+        }
+        return weighted < 3 * weights;
     }
 
     int scoredMax() {

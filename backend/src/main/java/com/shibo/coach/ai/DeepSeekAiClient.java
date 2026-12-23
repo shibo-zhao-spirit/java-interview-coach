@@ -215,24 +215,25 @@ public class DeepSeekAiClient implements AiClient {
             String code = required(node, "code", path, JsonNodeType.STRING).textValue();
             if (req.confirmedCodes().contains(code)) continue;
             if (!expected.remove(code)) throw new InvalidOutput(Issue.INVALID_CRITERIA, path + "code");
+            boolean conceptError = node.path("conceptError").isBoolean() && node.path("conceptError").asBoolean();
             Integer score = score(node, path);
             if (score == null) {
                 // 只有模型明确同时标记漏答、空引文和无来源时，才有依据在补评仍缺分后判零。
                 boolean unanswered = node.path("missing").isBoolean() && node.path("missing").booleanValue()
                         && node.path("evidence").isTextual() && node.path("evidence").textValue().isBlank()
                         && !node.hasNonNull("evidenceAt");
-                scores.add(new CriterionScore(code, null, "", unanswered, null));
+                scores.add(new CriterionScore(code, null, "", unanswered, null, false, conceptError));
                 continue;
             }
             boolean missing = required(node, "missing", path, JsonNodeType.BOOLEAN).booleanValue();
-            if (score == 5 && missing) throw new InvalidOutput(Issue.INVALID_SCORE, path + "missing");
+            if (!conceptError && score == 5 && missing) throw new InvalidOutput(Issue.INVALID_SCORE, path + "missing");
             String quote = evidence(node, path);
             var source = node.path("evidenceAt");
             var match = quote.isEmpty() && score == 0 ? new EvidenceMatcher.Match("", null)
                     : EvidenceMatcher.find(req, answers, quote, source.isInt() ? source.intValue() : null,
                             path + "evidence", false);
             scores.add(new CriterionScore(code, score, match.quote(), missing, match.turn(),
-                    match.turn() == null && (score > 0 || !quote.isEmpty())));
+                    match.turn() == null && (score > 0 || !quote.isEmpty()), conceptError));
         }
         if (!expected.isEmpty()) throw new InvalidOutput(Issue.MISSING_FIELD, "criteria.code");
         var target = result.path("followupCode");

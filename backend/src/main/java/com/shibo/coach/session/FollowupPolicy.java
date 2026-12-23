@@ -1,5 +1,6 @@
 package com.shibo.coach.session;
 
+import com.shibo.coach.ai.AiClient;
 import com.shibo.coach.ai.AiClient.AiRequest;
 import com.shibo.coach.ai.AiClient.AiResult;
 import com.shibo.coach.ai.AiClient.Probe;
@@ -10,6 +11,7 @@ import com.shibo.coach.question.QuestionSnapshotService.CriterionSnapshot;
 import com.shibo.coach.question.QuestionSnapshotService.QuestionSnapshot;
 import com.shibo.coach.session.Assessment.Mode;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -49,12 +51,10 @@ final class FollowupPolicy {
             return new Decision(a, null);
         }
         boolean basic = turn == 0 && kind == QuestionKind.BASIC;
-        if (basic && a.points().stream().filter(p -> p.score() != null).allMatch(p -> p.score() == 0 && p.evidence().isBlank())) {
-            String prompt = q.prompt().toLowerCase(Locale.ROOT);
-            String direction = prompt.contains("hashcode") ? "哈希冲突"
-                    : prompt.contains("final") ? "被修饰的对象" : "这个概念的使用场景";
-            return new Decision(a.withMode(Mode.HINT, missing.getFirst()),
-                    "提示：从" + direction + "的角度想一想，你会怎样解释原题中的概念？");
+        if (basic && a.points().stream().filter(p -> p.score() != null)
+                .allMatch(p -> p.score() == 0 && p.evidence().isBlank() && !p.conceptError())) {
+            Probe direction = hint(q, result.probe(), missing);
+            return new Decision(a.withMode(Mode.HINT, direction.code()), "提示：" + direction.prompt());
         }
         if (turn == 0 && kind == null && (result.followupCode() == null || !missing.contains(result.followupCode()))) {
             return new Decision(a, null);
@@ -69,7 +69,9 @@ final class FollowupPolicy {
                 prompt = result.probe().prompt();
             }
             if (result.mock() && a.points().stream().anyMatch(p -> p.code().equals(c.code()) && p.score() > 0)) {
-                prompt = MockRubric.gapPrompt(c.code(),
+                String key = MockRubric.rubricKey(q.prompt(), new AiClient.Criterion(
+                        c.code(), c.description(), c.weight(), c.ambiguityHint()));
+                prompt = MockRubric.gapPrompt(key,
                         String.join("，", request.historyAnswers()) + "，" + request.currentAnswer());
             }
             if (prompt == null) prompt = c.followupPrompt();
@@ -81,6 +83,41 @@ final class FollowupPolicy {
             }
         }
         return new Decision(a, null);
+    }
+
+    private static Probe hint(QuestionSnapshot q, Probe proposed, List<String> missing) {
+        if (valid(q, proposed) && missing.contains(proposed.code())
+                && !proposed.prompt().matches(".*(这个概念|使用场景想一想|原题中的概念|参考答案|能具体说说来源).*")
+                && !q.referenceAnswer().contains(proposed.prompt())) {
+            return new Probe(proposed.code(), proposed.prompt().replaceFirst("^提示[：:]\\s*", ""));
+        }
+        var target = q.criteria().stream().filter(c -> c.code().equals(missing.getFirst())).findFirst().orElseThrow();
+        String subject = q.prompt().toLowerCase(Locale.ROOT);
+        if (subject.contains("equals") && subject.contains("hashcode")) {
+            return new Probe(target.code(), "遇到哈希冲突时，HashSet 怎样判断两个对象是否重复？");
+        }
+        if (subject.matches(".*\\bfinal\\b.*")) {
+            return new Probe(target.code(), "先区分 final 被修饰的对象：类、方法和变量各自有哪些操作需要考虑？");
+        }
+        if (subject.contains("hashmap") && subject.contains("桶")) {
+            return new Probe(target.code(), "两个不同的键落在 HashMap 的同一个桶时，查找过程如何继续？");
+        }
+        for (var c : q.criteria()) {
+            String question = c.followupPrompt();
+            if (missing.contains(c.code()) && question != null && !question.isBlank()
+                    && !question.contains("说说来源") && !UNSAFE.matcher(question).find()
+                    && !normalize(question).equals(normalize(q.prompt()))) {
+                return new Probe(c.code(), question);
+            }
+        }
+        // 自定义题缺少专用问句时，保留原题的对比对象或关键技术词，避免拼接答案正文。
+        String focus = target.ambiguityHint() == null ? "" : target.ambiguityHint()
+                .replaceFirst("^(?:未说清|未说明|缺少|遗漏)[:：]?", "").split("[，。；：]", 2)[0].strip();
+        String topic = q.prompt().replaceFirst("^说说", "").replaceFirst("[。？?]$", "");
+        if (focus.isBlank() || focus.length() > 24 || UNSAFE.matcher(focus).find() || focus.matches("来源|不完整|.*(不能|必须|保证|等于).*")) {
+            focus = topic;
+        }
+        return new Probe(target.code(), focus + "？");
     }
 
     private static QuestionKind kind(QuestionSnapshot q, AiResult result) {
