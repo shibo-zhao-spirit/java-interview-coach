@@ -3,7 +3,9 @@ package com.shibo.coach.auth;
 import com.shibo.coach.auth.AuthSessionService.AuthenticatedUser;
 import com.shibo.coach.auth.AuthSessionService.CreatedSession;
 import com.shibo.coach.config.AppProperties;
-import com.shibo.coach.entity.DailyUsage;
+import com.shibo.coach.auth.EmailVerificationService.InvalidCode;
+import com.shibo.coach.auth.EmailVerificationService.Purpose;
+import com.shibo.coach.mapper.AuthSessionMapper;
 import com.shibo.coach.entity.User;
 import com.shibo.coach.mapper.DailyUsageMapper;
 import com.shibo.coach.mapper.UserMapper;
@@ -31,6 +33,8 @@ public class AuthService {
     private final UserMapper userMapper;
     private final DailyUsageMapper dailyUsageMapper;
     private final AuthSessionService sessionService;
+    private final AuthSessionMapper sessions;
+    private final EmailVerificationService verification;
     private final PasswordEncoder passwordEncoder;
     private final String timezone;
 
@@ -38,18 +42,32 @@ public class AuthService {
             UserMapper userMapper,
             DailyUsageMapper dailyUsageMapper,
             AuthSessionService sessionService,
+            AuthSessionMapper sessions,
+            EmailVerificationService verification,
             AppProperties properties) {
         this.userMapper = userMapper;
         this.dailyUsageMapper = dailyUsageMapper;
         this.sessionService = sessionService;
+        this.sessions = sessions;
+        this.verification = verification;
         this.passwordEncoder = new BCryptPasswordEncoder();
         this.timezone = properties.timezone();
     }
 
-    @Transactional
-    public Registration register(String rawEmail, String password, String remoteAddress) {
+    public void sendCode(String rawEmail, Purpose purpose) {
+        String email = normalizeEmail(rawEmail);
+        validateEmail(email);
+        verification.send(email, purpose);
+    }
+
+    @Transactional(noRollbackFor = InvalidCode.class)
+    public Registration register(String rawEmail, String password, String code, String remoteAddress) {
         String email = normalizeEmail(rawEmail);
         validate(email, password);
+        if (userMapper.findByEmail(email).isPresent()) {
+            throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "邮箱已注册");
+        }
+        verification.consume(email, Purpose.REGISTER, code);
         LocalDate usageDate = LocalDate.now(ZoneId.of(timezone));
         String ipHash = TokenHasher.sha256Hex(remoteAddress == null ? "" : remoteAddress);
 
@@ -77,6 +95,18 @@ public class AuthService {
         return new Registration(new AuthenticatedUser(userId, email), session);
     }
 
+    @Transactional(noRollbackFor = InvalidCode.class)
+    public void resetPassword(String rawEmail, String password, String code) {
+        String email = normalizeEmail(rawEmail);
+        validate(email, password);
+        verification.consume(email, Purpose.RESET, code);
+        User user = userMapper.lockByEmail(email).filter(u -> u.getDisabledAt() == null)
+                .orElseThrow(InvalidCode::new);
+        userMapper.updatePasswordHashById(user.getId(), passwordEncoder.encode(password));
+        sessions.deleteByUserId(user.getId());
+    }
+
+    @Transactional
     public AuthenticatedLogin login(String rawEmail, String password) {
         String email = normalizeEmail(rawEmail);
         if (!validPassword(password)) {
@@ -84,7 +114,8 @@ public class AuthService {
             throw invalidCredentials();
         }
 
-        User user = userMapper.findByEmail(email).orElse(null);
+        // 与改密串行，避免旧密码在会话清理之后又签出新会话。
+        User user = userMapper.lockByEmail(email).orElse(null);
         String hash = user == null ? DUMMY_BCRYPT_HASH : user.getPasswordHash();
         boolean passwordMatches = passwordEncoder.matches(password, hash);
         if (user == null || user.getDisabledAt() != null || !passwordMatches) {
@@ -97,10 +128,14 @@ public class AuthService {
         return new AuthenticatedLogin(authenticatedUser, session);
     }
 
-    private void validate(String email, String password) {
+    private void validateEmail(String email) {
         if (email == null || email.length() > 320 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "email 格式不合法");
         }
+    }
+
+    private void validate(String email, String password) {
+        validateEmail(email);
         if (!validPassword(password)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "password 长度必须为 8 到 72 个字符");
         }

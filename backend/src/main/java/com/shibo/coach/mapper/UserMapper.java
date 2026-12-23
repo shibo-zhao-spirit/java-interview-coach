@@ -15,5 +15,6 @@ public interface UserMapper {
     int setDisabledAt(@Param("id") UUID id, @Param("disabledAt") java.time.Instant disabledAt);
     Optional<User> findById(@Param("id") UUID id);
     Optional<User> findByEmail(@Param("email") String email);
+    Optional<User> lockByEmail(@Param("email") String email);
     List<User> findAll();
 }

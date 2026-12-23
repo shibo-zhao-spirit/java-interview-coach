@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shibo.coach.mapper.EmailVerificationMapper">
+    <insert id="ensureLimit">
+        INSERT INTO email_send_limits (email) VALUES (#{email}) ON CONFLICT DO NOTHING
+    </insert>
+    <select id="lockLimit" resultType="com.shibo.coach.mapper.EmailVerificationMapper$Limit">
+        SELECT last_sent_at, send_count FROM email_send_limits WHERE email = #{email} FOR UPDATE
+    </select>
+    <update id="recordSend">
+        UPDATE email_send_limits SET last_sent_at = #{now}, send_count = #{count} WHERE email = #{email}
+    </update>
+    <select id="lockCode" resultType="com.shibo.coach.mapper.EmailVerificationMapper$Verification">
+        SELECT code_hash, expires_at, failures FROM email_verification
+        WHERE email = #{email} AND purpose = #{purpose} FOR UPDATE
+    </select>
+    <insert id="insert">
+        INSERT INTO email_verification (email, purpose, code_hash, expires_at)
+        VALUES (#{email}, #{purpose}, #{hash}, #{expiresAt})
+    </insert>
+    <update id="fail">
+        UPDATE email_verification SET failures = failures + 1 WHERE email = #{email} AND purpose = #{purpose}
+    </update>
+    <delete id="delete">
+        DELETE FROM email_verification WHERE email = #{email} AND purpose = #{purpose}
+    </delete>
+</mapper>

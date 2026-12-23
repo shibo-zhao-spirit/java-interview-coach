@@ -1,5 +1,7 @@
 package com.shibo.coach.session;
 
+import com.shibo.coach.auth.TestMailbox;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.ai.AiClient;
@@ -47,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class FollowUpFlowTest {
     @Autowired MockMvc mvc;
+    @Autowired TestMailbox mailbox;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @Autowired AnswerService answers;
@@ -74,7 +77,7 @@ class FollowUpFlowTest {
                 """, UUID.randomUUID(), q, UUID.randomUUID(), q);
         var registered = mvc.perform(post("/api/v1/auth/register").with(r -> { r.setRemoteAddr(q.toString()); return r; })
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("email", q + "@example.test", "password", "test-pass-123"))))
+                .content(mailbox.registration(mvc, q + "@example.test", "test-pass-123")))
                 .andExpect(status().isCreated()).andReturn();
         member = registered.getResponse().getCookie("coach_session");
         userId = UUID.fromString(body(registered).path("id").asText());

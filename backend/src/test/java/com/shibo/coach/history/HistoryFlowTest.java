@@ -1,5 +1,7 @@
 package com.shibo.coach.history;
 
+import com.shibo.coach.auth.TestMailbox;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.ai.AiClient;
@@ -36,6 +38,7 @@ class HistoryFlowTest {
     private static final Instant SETTLED = Instant.parse("2026-12-20T10:20:30.123456Z");
 
     @Autowired MockMvc mvc;
+    @Autowired TestMailbox mailbox;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @MockitoBean AiClient ai;
@@ -175,7 +178,7 @@ class HistoryFlowTest {
 
     private User register() throws Exception {
         var result = mvc.perform(post("/api/v1/auth/register").contentType("application/json")
-                        .content("{\"email\":\"" + UUID.randomUUID() + "@example.test\",\"password\":\"History-test-2026!\"}"))
+                        .content(mailbox.registration(mvc, UUID.randomUUID() + "@example.test", "History-test-2026!")))
                 .andExpect(status().isCreated()).andReturn();
         return new User(UUID.fromString(body(result).get("id").asText()),
                 result.getResponse().getCookie("coach_session"));

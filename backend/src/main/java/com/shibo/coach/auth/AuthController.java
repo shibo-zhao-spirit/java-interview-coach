@@ -1,6 +1,9 @@
 package com.shibo.coach.auth;
 
 import com.shibo.coach.auth.AuthModels.Credentials;
+import com.shibo.coach.auth.AuthModels.EmailRequest;
+import com.shibo.coach.auth.AuthModels.VerifiedCredentials;
+import com.shibo.coach.auth.EmailVerificationService.Purpose;
 import com.shibo.coach.auth.AuthModels.UserResponse;
 import com.shibo.coach.auth.AuthSessionService.AuthenticatedUser;
 import com.shibo.coach.auth.AuthSessionService.CreatedSession;
@@ -36,11 +39,29 @@ public class AuthController {
         this.burst = burst;
     }
 
+    @PostMapping("/auth/register/code")
+    public ResponseEntity<Void> registerCode(@Valid @RequestBody EmailRequest body) {
+        authService.sendCode(body.email(), Purpose.REGISTER);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/password-reset/code")
+    public ResponseEntity<Void> resetCode(@Valid @RequestBody EmailRequest body) {
+        authService.sendCode(body.email(), Purpose.RESET);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/password-reset")
+    public ResponseEntity<Void> reset(@Valid @RequestBody VerifiedCredentials body) {
+        authService.resetPassword(body.email(), body.password(), body.code());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/auth/register")
     public ResponseEntity<UserResponse> register(
-            @Valid @RequestBody Credentials credentials, HttpServletRequest request) {
+            @Valid @RequestBody VerifiedCredentials credentials, HttpServletRequest request) {
         AuthService.Registration registration = authService.register(
-                credentials.email(), credentials.password(), request.getRemoteAddr());
+                credentials.email(), credentials.password(), credentials.code(), request.getRemoteAddr());
         return ResponseEntity.status(201)
                 .header(HttpHeaders.SET_COOKIE, cookie(registration.session(), false).toString())
                 .body(response(registration.user()));

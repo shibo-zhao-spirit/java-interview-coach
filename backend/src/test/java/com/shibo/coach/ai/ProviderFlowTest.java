@@ -1,5 +1,7 @@
 package com.shibo.coach.ai;
 
+import com.shibo.coach.auth.TestMailbox;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shibo.coach.config.AppProperties;
@@ -43,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(OutputCaptureExtension.class)
 class ProviderFlowTest {
     @Autowired MockMvc mvc;
+    @Autowired TestMailbox mailbox;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @MockitoBean AiClient client;
@@ -230,7 +233,8 @@ class ProviderFlowTest {
                     """, UUID.randomUUID(), id, UUID.randomUUID(), id);
         }
         String credentials = json.writeValueAsString(Map.of("email", category + "@example.test", "password", "test-pass-123"));
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(credentials))
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(mailbox.registration(mvc, category + "@example.test", "test-pass-123")))
                 .andExpect(status().isCreated());
         cookie = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
                 .andExpect(status().isOk()).andReturn().getResponse().getCookie("coach_session");

@@ -1,5 +1,7 @@
 package com.shibo.coach.session;
 
+import com.shibo.coach.auth.TestMailbox;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -35,6 +37,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class SessionControllerTest {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired TestMailbox mailbox;
     @Autowired private JdbcTemplate jdbcTemplate;
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -129,8 +132,7 @@ class SessionControllerTest {
         String category = seedPublicQuestions(5);
         var registered = mockMvc.perform(post("/api/v1/auth/register").with(remote(ip))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(java.util.Map.of("email", UUID.randomUUID() + "@example.test",
-                                "password", "strong-pass-123"))))
+                        .content(mailbox.registration(mockMvc, UUID.randomUUID() + "@example.test", "strong-pass-123")))
                 .andExpect(status().isCreated()).andReturn();
         Cookie session = registered.getResponse().getCookie("coach_session");
         for (int remaining = 4; remaining >= 0; remaining--) {
@@ -153,8 +155,8 @@ class SessionControllerTest {
         MvcResult registered = mockMvc.perform(post("/api/v1/auth/register")
                         .with(remote(ip))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"owner-" + UUID.randomUUID()
-                                + "@example.test\",\"password\":\"strong-pass-123\"}"))
+                        .content(mailbox.registration(mockMvc, "owner-" + UUID.randomUUID() + "@example.test",
+                                "strong-pass-123")))
                 .andExpect(status().isCreated())
                 .andReturn();
         UUID ownerId = UUID.fromString(json(registered).path("id").asText());

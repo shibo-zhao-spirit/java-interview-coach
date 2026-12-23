@@ -18,6 +18,12 @@ services:
       - ./private-bank:/opt/coach/questions:ro
     environment:
       SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: prod
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       PRIVATE_QUESTIONS_PATH: file:/opt/coach/questions/questions.private.json
       # The backend has no published port in the base Compose stack; trust only the Compose bridge here.
       SERVER_TRUSTED_PROXIES: ${SERVER_TRUSTED_PROXIES:-172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+}

@@ -10,7 +10,7 @@
 
 ## 启动
 
-Docker Compose（需先把 `.env.example` 复制为 `.env` 并设置强密码；两个密码变量须一致）：
+基础 Docker Compose 使用生产模式。先把 `.env.example` 复制为 `.env`，设置一致的数据库密码，并按[虚拟机 SMTP 配置](docs/SMTP.md)配置发信。未配齐 SMTP 时生产后端拒绝启动。
 
 ```powershell
 cd D:\Project\java-interview-coach
@@ -21,6 +21,7 @@ docker compose up --build
 
 ```powershell
 cd D:\Project\java-interview-coach\backend
+$env:SPRING_PROFILES_ACTIVE = "local"
 D:\develop\apache-maven-3.9.4\bin\mvn.cmd spring-boot:run
 ```
 
@@ -37,7 +38,9 @@ Compose 默认不发布后端 8080 端口。本地需要直连后端时，使用
 docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
-该文件仅将后端端口绑定到 `127.0.0.1:8080`。前端默认端口为 5173。
+该文件将后端端口绑定到 `127.0.0.1:8080` 并启用 `local`。前端默认端口为 5173。本地五个 SMTP 变量均为空时，验证码只输出到后端日志。不要把本地模式开放到公网。
+
+新用户注册和忘记密码都需邮箱验证码。已有账号可直接登录。验证码 10 分钟有效，输错 5 次作废，重发使同用途旧码失效。同邮箱两种用途合计每 60 秒 1 条、北京时间每天 10 条。重置密码会退出该账号所有会话。
 
 `.env` 中必须设置 `POSTGRES_PASSWORD` 和 `DB_PASSWORD`，Compose 不提供默认密码。
 
