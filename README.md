@@ -6,27 +6,25 @@
 
 - `backend/` Spring Boot 3 后端，使用 MyBatis-Plus + XML Mapper（数据层），端口 8080
 - `frontend/` Vue 3 + Vite 前端，端口 5173，支持练习、刷新恢复和本轮报告
-- `PLAN-codex.md` Codex 实施计划，`PLAN-v2-修订决议.md` 修订决议（冲突时以修订版为准）
+- `docs/` 验收与部署文档；开发过程记录（实施计划、审查、提示词）在 `docs/development/`
 
 ## 启动
 
 基础 Docker Compose 使用生产模式。先把 `.env.example` 复制为 `.env`，设置一致的数据库密码，并按[虚拟机 SMTP 配置](docs/SMTP.md)配置发信。未配齐 SMTP 时生产后端拒绝启动。
 
-```powershell
-cd D:\Project\java-interview-coach
+```bash
 docker compose up --build
 ```
 
 本地分别启动：
 
-```powershell
-cd D:\Project\java-interview-coach\backend
-$env:SPRING_PROFILES_ACTIVE = "local"
-D:\develop\apache-maven-3.9.4\bin\mvn.cmd spring-boot:run
+```bash
+cd backend
+SPRING_PROFILES_ACTIVE=local mvn spring-boot:run
 ```
 
-```powershell
-cd D:\Project\java-interview-coach\frontend
+```bash
+cd frontend
 npm install
 npm run dev
 ```
@@ -34,7 +32,7 @@ npm run dev
 本地后端需要 PostgreSQL，连接信息走环境变量 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`。
 Compose 默认不发布后端 8080 端口。本地需要直连后端时，使用本地 override 文件：
 
-```powershell
+```bash
 docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
@@ -75,7 +73,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 |---|---|
 | 1 项目骨架与启动 | 已完成：后端 mvn test 通过（1/1），前端 npm run build 通过（2026-12-18 本机验证） |
 | 2 数据结构与题库导入 | 已完成：Flyway 建表（11 表）、53 道公开题与独立私有题库幂等导入、旧 10 题按编码原位迁移、题目快照组件；Docker 构建改用阿里云 Maven 镜像 |
-| 3 登录与访问权限 | 已完成：注册、登录、Cookie 会话、登出、当前用户、题目可见性与写请求 Origin 校验；邮箱验证码/找回密码留待 V1.1，公开注册前必须补。 |
+| 3 登录与访问权限 | 已完成：注册、登录、Cookie 会话、登出、当前用户、题目可见性与写请求 Origin 校验；V1.1 已补邮箱验证码注册与找回密码（真实 QQ SMTP 已测）。 |
 | 4 轮次与日限额 | 已完成：游客 3 题×1 轮/日、登录 5 题×5 轮/日可选分类，选题随机且近 7 天降权、分类不足补齐标记，题目快照冻结，建轮幂等与进行中冲突 409，轮次恢复/放弃（不退额度），分类列表；mvn test 33/33（H2） |
 | 5 AI 适配与 Mock/SSE | 已完成，本地 Mock 与模拟提供商响应均已验证 |
 | 6 追问与评分结算 | [五项验收](docs/MODULE-6-ACCEPTANCE.md)通过，含合并评分、恢复、并发幂等、本轮报告和 30 份本地分档样本 |
@@ -84,14 +82,21 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | 9 前端联调 | 已完成工作台、登录建轮、追问恢复、报告、历史记录和错题本。Chrome 与隔离 PostgreSQL 16 联调通过。 |
 | 10 部署上线 | 未开始 |
 
+## 最新验收摘要
+
+- 真实模型（百炼 DeepSeek）两轮共 10 题混合状态测试（答对/部分答对/概念错误/答不出）均完成评分，无降级未评分。
+- V1.1 邮箱验证码注册与找回密码已实现，真实 QQ SMTP 发信、注册、登录、改密已在虚拟机测试成功。
+- 题库共 125 道：公开仓库内 53 道公开题，另 72 道私有题由外部文件挂载（`PRIVATE_QUESTIONS_PATH`），仅所有者可见，不在公开仓库。
+- 已知限制：尚未正式上线部署（无正式服务器/域名/HTTPS），当前为虚拟机 + Docker Compose 部署验证；私有项目题评分可能偏严。
+
 ## 验证
 
 V3 按数据库方言分目录加载。更新后首次本地构建请用 `mvn clean test`，清除旧路径中的 V3 副本。虚拟机验收见 [PostgreSQL 16 迁移验证](docs/POSTGRESQL-16-MIGRATION.md)。
 
-```powershell
-cd D:\Project\java-interview-coach\backend
-D:\develop\apache-maven-3.9.4\bin\mvn.cmd clean test
-cd ..\frontend
+```bash
+cd backend
+mvn clean test
+cd ../frontend
 npm install
 npm test
 npm run build
